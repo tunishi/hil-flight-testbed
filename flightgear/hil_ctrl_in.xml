@@ -1,0 +1,57 @@
+<?xml version="1.0"?>
+<!--
+  Python -> FlightGear (kontrol girisi)
+
+  Beklenen satir formati (udp_bridge_test.py bu sirayla gonderiyor):
+
+    aileron,elevator,rudder,throttle\n
+
+  Hepsi float, aileron/elevator/rudder [-1, 1], throttle [0, 1].
+  min/max clamp olarak da tanimli - Python tarafinda bir hata olup
+  sacma bir deger gonderilirse FlightGear tarafinda kirpiliyor.
+-->
+<PropertyList>
+  <generic>
+    <input>
+      <line_separator>newline</line_separator>
+      <var_separator>,</var_separator>
+
+      <chunk>
+        <name>aileron</name>
+        <node>/controls/flight/aileron</node>
+        <type>float</type>
+        <format>%f</format>
+        <min>-1</min>
+        <max>1</max>
+      </chunk>
+
+      <chunk>
+        <name>elevator</name>
+        <node>/controls/flight/elevator</node>
+        <type>float</type>
+        <format>%f</format>
+        <min>-1</min>
+        <max>1</max>
+      </chunk>
+
+      <chunk>
+        <name>rudder</name>
+        <node>/controls/flight/rudder</node>
+        <type>float</type>
+        <format>%f</format>
+        <min>-1</min>
+        <max>1</max>
+      </chunk>
+
+      <chunk>
+        <name>throttle</name>
+        <node>/controls/engines/engine[0]/throttle</node>
+        <type>float</type>
+        <format>%f</format>
+        <min>0</min>
+        <max>1</max>
+      </chunk>
+
+    </input>
+  </generic>
+</PropertyList>

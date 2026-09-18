@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# C / CMake
+build/
+*.o
+*.obj
+*.so
+*.dylib
+*.dll
+*.a
+*.exe
+
+# PlatformIO
+firmware/.pio/
+firmware/.pioenvs/
+firmware/.piolibdeps/
+
+# IDE
+.vscode/
+.idea/
+
+# Üretilen kod (icd/generate.py'den) — kaynak icd/messages.yaml
+icd/generated/*.h
+icd/generated/*.py
+
+# Test çıktıları — ham kayıtlar ve grafikler versiyonlanmaz
+data/*.csv
+data/*.bin
+data/*.png
+data/*.svg
+!data/.gitkeep

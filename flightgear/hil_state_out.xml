@@ -1,0 +1,137 @@
+<?xml version="1.0"?>
+<!--
+  FlightGear -> Python (durum çıkışı)
+
+  Alan sırası (Python tarafı bu sırayla parse ediyor, degistirirsen
+  udp_bridge_test.py'deki FIELDS listesini de degistir):
+
+    0  t_sim        saniye
+    1  roll         derece
+    2  pitch        derece
+    3  heading      derece (true)
+    4  p (roll rate)   derece/s
+    5  q (pitch rate)  derece/s
+    6  r (yaw rate)    derece/s
+    7  u_body       ft/s  (govde ekseni ileri hiz)
+    8  v_body       ft/s  (govde ekseni yanal hiz)
+    9  w_body       ft/s  (govde ekseni asagi hiz)
+    10 latitude     derece
+    11 longitude    derece
+    12 altitude     ft
+    13 airspeed     knot
+
+  Not: bunlar FlightGear'in kendi native birimleri (derece, ft, knot).
+  SI/rad donusumu bridge/transform/'un isi (DESIGN.md Karar 2) - burada
+  amac sadece borunun calistigini gozle gormek.
+
+  <type>float</type> her chunk'ta ZORUNLU - yoksa varsayilan "int" olur
+  ve ondalikli degerler (roll=3.7 gibi) sessizce 3'e yuvarlanir.
+-->
+<PropertyList>
+  <generic>
+    <output>
+      <binary_mode>false</binary_mode>
+      <var_separator>,</var_separator>
+      <line_separator>newline</line_separator>
+
+      <chunk>
+        <name>t_sim</name>
+        <node>/sim/time/elapsed-sec</node>
+        <type>float</type>
+        <format>%.3f</format>
+      </chunk>
+
+      <chunk>
+        <name>roll_deg</name>
+        <node>/orientation/roll-deg</node>
+        <type>float</type>
+        <format>%.3f</format>
+      </chunk>
+
+      <chunk>
+        <name>pitch_deg</name>
+        <node>/orientation/pitch-deg</node>
+        <type>float</type>
+        <format>%.3f</format>
+      </chunk>
+
+      <chunk>
+        <name>heading_deg</name>
+        <node>/orientation/heading-deg</node>
+        <type>float</type>
+        <format>%.3f</format>
+      </chunk>
+
+      <chunk>
+        <name>p_degps</name>
+        <node>/orientation/roll-rate-degps</node>
+        <type>float</type>
+        <format>%.3f</format>
+      </chunk>
+
+      <chunk>
+        <name>q_degps</name>
+        <node>/orientation/pitch-rate-degps</node>
+        <type>float</type>
+        <format>%.3f</format>
+      </chunk>
+
+      <chunk>
+        <name>r_degps</name>
+        <node>/orientation/yaw-rate-degps</node>
+        <type>float</type>
+        <format>%.3f</format>
+      </chunk>
+
+      <chunk>
+        <name>u_body_fps</name>
+        <node>/velocities/uBody-fps</node>
+        <type>float</type>
+        <format>%.3f</format>
+      </chunk>
+
+      <chunk>
+        <name>v_body_fps</name>
+        <node>/velocities/vBody-fps</node>
+        <type>float</type>
+        <format>%.3f</format>
+      </chunk>
+
+      <chunk>
+        <name>w_body_fps</name>
+        <node>/velocities/wBody-fps</node>
+        <type>float</type>
+        <format>%.3f</format>
+      </chunk>
+
+      <chunk>
+        <name>latitude_deg</name>
+        <node>/position/latitude-deg</node>
+        <type>float</type>
+        <format>%.7f</format>
+      </chunk>
+
+      <chunk>
+        <name>longitude_deg</name>
+        <node>/position/longitude-deg</node>
+        <type>float</type>
+        <format>%.7f</format>
+      </chunk>
+
+      <chunk>
+        <name>altitude_ft</name>
+        <node>/position/altitude-ft</node>
+        <type>float</type>
+        <format>%.2f</format>
+      </chunk>
+
+      <chunk>
+        <name>airspeed_kt</name>
+        <node>/velocities/airspeed-kt</node>
+        <type>float</type>
+        <format>%.2f</format>
+      </chunk>
+
+    </output>
+  </generic>
+</PropertyList>

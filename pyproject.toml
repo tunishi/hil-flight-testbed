@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hil-flight-testbed"
+version = "0.0.1"
+description = "HIL uçuş kontrol test standı — bitirme projesi 2026-27"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "pyyaml>=6",
+]
+
+[project.optional-dependencies]
+gcs = ["PyQt6>=6.6", "pyqtgraph>=0.13"]
+dev = ["pytest>=8"]
+
+[tool.setuptools]
+packages = ["sim", "gcs", "analysis"]
+
+[tool.pytest.ini_options]
+testpaths = ["sim/tests", "tests", "analysis/tests"]
