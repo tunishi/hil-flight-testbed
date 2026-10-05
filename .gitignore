@@ -37,3 +37,10 @@ data/*.bin
 data/*.png
 data/*.svg
 !data/.gitkeep
+
+# Kisisel belgeler (ogrenci no, danisman bilgisi) repoya girmez
+Bitirme_*.docx
+Bitirme_*.pdf
+
+# Motor yardimci betiginin calisma logu
+flightgear/engine_start.log

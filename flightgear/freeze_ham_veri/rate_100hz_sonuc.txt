@@ -1,0 +1,7 @@
+sure_s=20.0
+paket_sayisi=1915
+ortalama_hiz_Hz=95.75 (hedef 100)
+aralik_ms ortalama=10.45 stdev=3.41 max=22.69 min=7.72
+sim_zaman_adimi_s ortalama=0.0104 stdev=0.0040 min=0.0080 max=0.0250
+tekrarli_sim_zaman_ornegi=0
+100ms'den uzun bosluk=0

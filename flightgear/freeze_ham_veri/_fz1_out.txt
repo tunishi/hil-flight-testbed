@@ -1,0 +1,8 @@
+freeze ONCE: /sim/freeze/master = 'false' (bool)
+clock ONCE: /sim/freeze/clock = 'false' (bool)
+BASELINE elapsed: 88.47500000001574 -> 92.27500000001866 (3sn)
+/sim/freeze/master = 'true' (bool)
+FREEZE acik elapsed: 94.87500000002069 -> 100.6750000000253 (5sn)
+freeze durum: /sim/freeze/master = 'true' (bool)
+/sim/freeze/master = 'false' (bool)
+UNFREEZE elapsed: 104.075000000028 -> 107.8750000000309 (3sn)

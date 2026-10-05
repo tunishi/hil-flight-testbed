@@ -1,0 +1,9 @@
+darbe=0.05s  sim_delta=0.8000
+darbe=0.05s  sim_delta=0.8000
+darbe=0.05s  sim_delta=0.8000
+darbe=0.5s  sim_delta=1.4000
+darbe=0.5s  sim_delta=1.4000
+darbe=0.5s  sim_delta=1.4083
+darbe=3.0s  sim_delta=3.8000
+darbe=3.0s  sim_delta=3.8000
+darbe=3.0s  sim_delta=3.8000

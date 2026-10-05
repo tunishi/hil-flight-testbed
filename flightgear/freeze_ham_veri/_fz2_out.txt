@@ -1,0 +1,7 @@
+ONCE: sim-time-sec=119.0666666667075 | elapsed-sec=119.8833333333731 | altitude-ft=20.31843906097508 | airspeed-kt=2.975838230044771
+BASE +3s: sim-time-sec=125.2666666667124 | elapsed-sec=126.0750000000443 | altitude-ft=20.31844025235475 | airspeed-kt=2.97583819870235
+/sim/freeze/master = 'true' (bool)
+FREEZE t0: sim-time-sec=129.8666666667129 | elapsed-sec=130.6750000000436 | altitude-ft=20.31844066189152 | airspeed-kt=2.975838199192075
+FREEZE +5s: sim-time-sec=138.0666666667054 | elapsed-sec=138.8750000000374 | altitude-ft=20.3184412482737 | airspeed-kt=2.975837950493219
+/sim/freeze/master = 'false' (bool)
+UNFREEZE +3s: sim-time-sec=144.8666666666992 | elapsed-sec=145.6750000000322 | altitude-ft=20.31844252342226 | airspeed-kt=2.97583786772963
