@@ -1,59 +1,49 @@
-# HIL Uçuş Kontrol Test Standı
+# HIL Uçuş Kontrol Test Altyapısı
 
-Donanım-döngüde (hardware-in-the-loop) uçuş kontrol yazılımı test standı.
-Bitirme projesi, 2026-27, iki dönem.
+Uçuş kontrol yazılımını gerçek uçak olmadan test eden donanım-döngüde
+(hardware-in-the-loop) test altyapısı. Bitirme projesi, 2026-27, iki dönem.
 
-Projenin bağlamı, tasarım kararları ve yol haritası: **[`DESIGN.md`](DESIGN.md)** — tek doğru kaynak budur.
+Projenin bağlamı, tasarım kararları ve yol haritası: **[`DESIGN.md`](DESIGN.md)**. Tek doğru kaynak orası.
 
 ## Ne yapar
 
-PC'de bir uçağın 6-DOF modeli koşar, ham sensör verisi üretir, seri hat üzerinden
-STM32F411 kartına yollar. Karttaki otopilot (kestirim + kaskad PID, C ile) aktüatör
-komutu üretir, komut simülasyona döner, döngü kapanır. Aynı C kaynağı PC'de `ctypes`
-ile de koşar (SIL).
+FlightGear uçağın fiziğini koşturur ve 3B görüntü verir. Python köprü katmanı
+simülatörün temiz durumunu alır, üzerine gerçek sensör hatalarını bindirir ve
+USB üzerinden STM32F411 kartına gönderir. Karttaki otopilot (kestirim + kaskad
+PID, C ile) ham veriden kendi durum kestirimini yapar, aktüatör komutu üretir;
+komut simülatöre döner ve döngü 100 Hz'de kapanır. Aynı C kaynağı PC'de
+`ctypes` ile de koşar (SIL).
 
 ```
-sim/ (Python 6-DOF)  ──ham sensör──►  autopilot/ (C: kestirim + PID)
-       ▲                                      │
-       └────────────  aktüatör  ◄─────────────┘
-       │
-       └── UDP telemetri ──►  gcs/ (PyQt6)
+FlightGear ──UDP──► bridge/ (Python: sensör modelleri, arıza enjeksiyonu)
+    ▲                    │  USB CDC, ICD çerçeveleri (icd/)
+    │                    ▼
+    └──── aktüatör ── STM32F411 (firmware/ + autopilot/)
 ```
 
 ## Dizin
 
-| Dizin | İçerik |
-|---|---|
-| `sim/` | 6-DOF model, sensör modelleri, rüzgar, arıza enjeksiyonu, SIL döngüsü |
-| `autopilot/` | Donanımdan bağımsız kestirim + kontrol çekirdeği (C). SIL ve HIL aynı kaynak. |
-| `firmware/` | STM32F411 platform katmanı (PlatformIO) |
-| `gcs/` | PyQt6 yer istasyonu (ayrı süreç, UDP ile beslenir) |
-| `icd/` | Mesaj tanımları (tek kaynak) + C/Python üretimi + doküman |
-| `analysis/` | Trim, lineerleştirme, özmod analizi, Allan varyansı |
-| `tests/` | Senaryo tanımları (YAML), otomatik koşum |
-| `data/` | Ham kayıtlar + seed'ler (replay), üretilen grafikler |
-| `docs/` | Mimari, zamanlama, donanım, kurulum notları |
+| Dizin | İçerik | Durum |
+|---|---|---|
+| `flightgear/` | Generic protocol XML'leri, başlatma betikleri, UDP köprü testi | çalışıyor |
+| `firmware/` | STM32F411 platform katmanı (PlatformIO): saat, USB CDC, ICD çözücü, zaman ölçümü | loopback modu |
+| `icd/` | Mesaj tanımları (tek kaynak `messages.yaml`) + C/Python üretimi + çerçeveleme | çalışıyor, testli |
+| `bridge/` | Köprü katmanı: karta bağlantı (`mcu_link.py`); sensör modelleri ve `transform/` sırada | başladı |
+| `autopilot/` | Donanımdan bağımsız kestirim + kontrol çekirdeği (C), SIL ve HIL aynı kaynak | sırada |
+| `data/` | Ham ölçüm kayıtları ve grafikler | |
 
 ## Hızlı başlangıç
 
-Kurulum adımları: [`docs/setup.md`](docs/setup.md)
-
 ```bash
-# Python tarafı
-python -m venv .venv && .venv\Scripts\activate      # Windows
-pip install -e ".[dev,gcs]"
-pytest -q
+pip install -e ".[dev]"
+pytest -q                                   # ICD testleri
 
-# Otopilot çekirdeği (SIL için paylaşılan kütüphane)
-cmake -S . -B build -DBUILD_TESTING=ON
-cmake --build build
-ctest --test-dir build --output-on-failure
+# Firmware: derle ve ST-Link ile yükle (ICD kodu derlemede üretilir)
+pio run -d firmware -t upload
 
-# Firmware (bahar dönemi, yol haritası 10a)
-pio run -d firmware
+# Kart USB-C ile bağlıyken: uçtan uca ICD loopback + zamanlama ölçümü
+python firmware/tools/icd_loopback.py
 ```
 
-## Durum
-
-İskelet kuruldu. Modüller boş; her biri yol haritasındaki (`DESIGN.md`) ilgili
-adımda doldurulacak. `TODO(yol haritası N)` yorumları bunu işaretler.
+Donanım bağlantısı: kart USB-C'den beslenir ve PC'ye sanal seri port olarak
+görünür; ST-Link yalnız SWDIO, SWCLK ve GND ile bağlanır (3.3V bağlanmaz).

@@ -6,6 +6,8 @@
 #include "usbd_conf.h"
 #include "usbd_core.h"
 #include "usbd_cdc.h"
+#include "usb_cdc.h"
+#include "profile.h"
 
 PCD_HandleTypeDef hpcd_USB_OTG_FS;
 
@@ -41,7 +43,19 @@ void HAL_PCD_MspInit(PCD_HandleTypeDef *hpcd)
 
 void OTG_FS_IRQHandler(void)
 {
+    uint32_t t_in = DWT->CYCCNT;
+    uint32_t rx_before = usb_cdc_last_rx_cycles();
+
     HAL_PCD_IRQHandler(&hpcd_USB_OTG_FS);
+
+    uint32_t t_out = DWT->CYCCNT;
+    uint32_t rx = usb_cdc_last_rx_cycles();
+    g_prof[0] = t_out - t_in;
+    g_prof[9]++;
+    if (rx != rx_before) { /* bu kesmede veri paketi alındı */
+        g_prof[1] = rx - t_in;
+        g_prof[2] = t_out - rx;
+    }
 }
 
 /* ---- HAL -> kütüphane ---- */

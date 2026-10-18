@@ -1,0 +1,76 @@
+# ICD — köprü ile kart arasındaki mesajların TEK kaynağı (DESIGN.md Karar 8).
+#
+# Bu dosyadan icd/generate.py ile üretilir:
+#   icd/generated/icd_messages.h   (C: packed struct'lar + boyut doğrulaması)
+#   icd/generated/messages.py      (Python: pack/unpack + boyut doğrulaması)
+# Üretilen dosyalar elle düzenlenmez ve versiyonlanmaz.
+#
+# Çerçeve: [0xAA][0x55][MSG_ID][LEN][PAYLOAD...][CRC16 lo][CRC16 hi]
+#   CRC16 CCITT-FALSE (poly 0x1021, init 0xFFFF), MSG_ID..PAYLOAD sonu, sync hariç.
+#   Çok baytlı alanlar little-endian, struct'lar dolgusuz (pack 1).
+#
+# Tipler: u8 u16 u32 i32 f32, dizi için tip[n] (ör. f32[3]).
+# Sıralama kuralı: 4 baytlık alanlar önce, sonra u16, en sonda u8. Böylece her alan
+# doğal hizasında kalır; Cortex-M4 hizasız float okumayı her komutta desteklemez.
+# Eksen ve birim kuralları:
+#   gövde ekseni: x ileri, y sağ kanat, z aşağı (NED ile uyumlu, sağ el)
+#   açılar radyan, açısal hız rad/s, ivme m/s^2, basınç Pa, zaman µs
+
+flags:
+  sensor_valid:
+    doc: "Bit = 1: o sensörün verisi kullanılabilir (arıza/fix kaybı yok). Yeni örnek olup olmadığı zaman damgasından anlaşılır."
+    bits:
+      GYRO: 0
+      ACCEL: 1
+      MAG: 2
+      BARO: 3
+      PITOT: 4
+      GPS: 5
+
+messages:
+  - name: sensor
+    id: 0x01
+    direction: bridge_to_mcu
+    rate_hz: 100
+    doc: >
+      Köprünün ürettiği ham sensör verisi; her tikte bir paket (paket = tick, Karar 6).
+      Farklı oranlı sensörler aynı pakette taşınır. Bir sensörün zaman damgası önceki
+      paketle aynıysa yeni örnek yoktur; otopilot onu tekrar işlememelidir.
+    fields:
+      - {name: seq,        type: u32,    doc: "paket sıra numarası, her tikte +1"}
+      - {name: t_us,       type: u32,    doc: "bu tikin simülasyon zamanı [µs]"}
+      - {name: imu_t_us,   type: u32,    doc: "gyro+accel örnek zamanı [µs]"}
+      - {name: mag_t_us,   type: u32,    doc: "manyetometre örnek zamanı [µs]"}
+      - {name: baro_t_us,  type: u32,    doc: "barometre örnek zamanı [µs]"}
+      - {name: pitot_t_us, type: u32,    doc: "pitot örnek zamanı [µs]"}
+      - {name: gps_t_us,   type: u32,    doc: "GPS örnek zamanı [µs]"}
+      - {name: gyro,       type: "f32[3]", doc: "açısal hız p,q,r, gövde ekseni [rad/s]"}
+      - {name: accel,      type: "f32[3]", doc: "özgül ivme (yerçekimi dahil), gövde ekseni [m/s^2]"}
+      - {name: mag,        type: "f32[3]", doc: "manyetik alan, gövde ekseni [µT]"}
+      - {name: baro_pa,    type: f32,    doc: "statik basınç [Pa]"}
+      - {name: pitot_pa,   type: f32,    doc: "dinamik (fark) basınç [Pa]"}
+      - {name: gps_lat_e7, type: i32,    doc: "enlem [derece * 1e7]"}
+      - {name: gps_lon_e7, type: i32,    doc: "boylam [derece * 1e7]"}
+      - {name: gps_alt_m,  type: f32,    doc: "irtifa, MSL [m]"}
+      - {name: gps_vel_ned, type: "f32[3]", doc: "yer hızı kuzey,doğu,aşağı [m/s]"}
+      - {name: valid,      type: u8,     doc: "sensor_valid bit maskesi"}
+      - {name: gps_fix,    type: u8,     doc: "0 = fix yok, 3 = 3B fix"}
+
+  - name: actuator
+    id: 0x02
+    direction: mcu_to_bridge
+    rate_hz: 100
+    doc: >
+      Kartın her sensör paketine cevabı. Yüzey komutları normalize -1..1, gaz 0..1;
+      işaret kuralı FlightGear'ın /controls/flight/* özellikleriyle aynı (köprü dönüştürmeden iletir).
+      Zamanlama alanları kartın DWT çevrim sayacından gelir (1 çevrim = 1/96 MHz).
+    fields:
+      - {name: seq,         type: u32, doc: "cevaplanan sensör paketinin seq'i"}
+      - {name: aileron,     type: f32, doc: "-1..1"}
+      - {name: elevator,    type: f32, doc: "-1..1"}
+      - {name: rudder,      type: f32, doc: "-1..1"}
+      - {name: throttle,    type: f32, doc: "0..1"}
+      - {name: period_cyc,  type: u32, doc: "bu sensör paketiyle bir öncekinin tamamlanması arası [çevrim]"}
+      - {name: compute_cyc, type: u32, doc: "paketin tamamlanmasından cevabın hazırlanmasına kadar [çevrim]"}
+      - {name: rx_errors,   type: u16, doc: "kartın saydığı CRC/çerçeve hatası (taşarak sayar)"}
+      - {name: status,      type: u8,  doc: "kart durum bitleri (şimdilik: loopback modunda gelen valid maskesi)"}

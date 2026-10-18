@@ -1,0 +1,229 @@
+<?xml version="1.0"?>
+<!--
+  FlightGear -> kopru (bridge/) : sensor turetmek icin gereken tam durum.
+
+  hil_state_out.xml'in genisletilmis hali; o dosya ilk UDP testi ve demo icin
+  oldugu gibi duruyor. Alan adlari bridge/transform/kinematics.py'deki
+  truth_from_fg() ve bridge/fg_link.py'deki FIELDS ile ayni olmali; sira da
+  ayni (metin modunda virgulle ayrilir).
+
+  Birimler FlightGear'in kendi birimleri; SI donusumu bridge/transform'da.
+  udot/vdot/wdot JSBSim'in kendi turevi: kopru sayisal turev almak zorunda
+  kalmaz (UDP zamanlamasi duzensiz, sayisal turev gurultulu olurdu).
+  n_pilot_* yalniz dogrulama icin: kendi hesapladigimiz ozgul ivme bununla
+  karsilastirilir (pilot konumu agirlik merkezinden biraz farkli; donuslerde
+  kucuk fark beklenir).
+
+  Alanlar:
+    0  t_sim          simulasyon zamani [s]
+    1  roll_deg       [derece]
+    2  pitch_deg      [derece]
+    3  heading_deg    true [derece]
+    4  p_rad_s        govde acisal hizi [rad/s]
+    5  q_rad_s        [rad/s]
+    6  r_rad_s        [rad/s]
+    7  u_body_fps     govde hizi [ft/s]
+    8  v_body_fps     [ft/s]
+    9  w_body_fps     [ft/s]
+    10 udot_fps2      govde hizinin turevi [ft/s^2]
+    11 vdot_fps2      [ft/s^2]
+    12 wdot_fps2      [ft/s^2]
+    13 latitude_deg   [derece]
+    14 longitude_deg  [derece]
+    15 altitude_ft    MSL [ft]
+    16 airspeed_kt    [kt]
+    17 v_north_fps    yer hizi NED [ft/s]
+    18 v_east_fps     [ft/s]
+    19 v_down_fps     [ft/s]
+    20 qbar_psf       dinamik basinc [lbf/ft^2]
+    21 p_static_inhg  ucak irtifasinda statik basinc [inHg]
+    22 n_pilot_x      DOGRULAMA: JSBSim pilot yuk faktoru [g]
+    23 n_pilot_y      DOGRULAMA [g]
+    24 n_pilot_z      DOGRULAMA [g]
+
+  <type>float</type> her chunk'ta zorunlu, yoksa tamsayiya yuvarlanir.
+-->
+<PropertyList>
+  <generic>
+    <output>
+      <binary_mode>false</binary_mode>
+      <var_separator>,</var_separator>
+      <line_separator>newline</line_separator>
+
+      <chunk>
+        <name>t_sim</name>
+        <node>/sim/time/elapsed-sec</node>
+        <type>float</type>
+        <format>%.4f</format>
+      </chunk>
+
+      <chunk>
+        <name>roll_deg</name>
+        <node>/orientation/roll-deg</node>
+        <type>float</type>
+        <format>%.4f</format>
+      </chunk>
+
+      <chunk>
+        <name>pitch_deg</name>
+        <node>/orientation/pitch-deg</node>
+        <type>float</type>
+        <format>%.4f</format>
+      </chunk>
+
+      <chunk>
+        <name>heading_deg</name>
+        <node>/orientation/heading-deg</node>
+        <type>float</type>
+        <format>%.4f</format>
+      </chunk>
+
+      <chunk>
+        <name>p_rad_s</name>
+        <node>/fdm/jsbsim/velocities/p-rad_sec</node>
+        <type>float</type>
+        <format>%.6f</format>
+      </chunk>
+
+      <chunk>
+        <name>q_rad_s</name>
+        <node>/fdm/jsbsim/velocities/q-rad_sec</node>
+        <type>float</type>
+        <format>%.6f</format>
+      </chunk>
+
+      <chunk>
+        <name>r_rad_s</name>
+        <node>/fdm/jsbsim/velocities/r-rad_sec</node>
+        <type>float</type>
+        <format>%.6f</format>
+      </chunk>
+
+      <chunk>
+        <name>u_body_fps</name>
+        <node>/velocities/uBody-fps</node>
+        <type>float</type>
+        <format>%.5f</format>
+      </chunk>
+
+      <chunk>
+        <name>v_body_fps</name>
+        <node>/velocities/vBody-fps</node>
+        <type>float</type>
+        <format>%.5f</format>
+      </chunk>
+
+      <chunk>
+        <name>w_body_fps</name>
+        <node>/velocities/wBody-fps</node>
+        <type>float</type>
+        <format>%.5f</format>
+      </chunk>
+
+      <chunk>
+        <name>udot_fps2</name>
+        <node>/fdm/jsbsim/accelerations/udot-ft_sec2</node>
+        <type>float</type>
+        <format>%.5f</format>
+      </chunk>
+
+      <chunk>
+        <name>vdot_fps2</name>
+        <node>/fdm/jsbsim/accelerations/vdot-ft_sec2</node>
+        <type>float</type>
+        <format>%.5f</format>
+      </chunk>
+
+      <chunk>
+        <name>wdot_fps2</name>
+        <node>/fdm/jsbsim/accelerations/wdot-ft_sec2</node>
+        <type>float</type>
+        <format>%.5f</format>
+      </chunk>
+
+      <chunk>
+        <name>latitude_deg</name>
+        <node>/position/latitude-deg</node>
+        <type>float</type>
+        <format>%.8f</format>
+      </chunk>
+
+      <chunk>
+        <name>longitude_deg</name>
+        <node>/position/longitude-deg</node>
+        <type>float</type>
+        <format>%.8f</format>
+      </chunk>
+
+      <chunk>
+        <name>altitude_ft</name>
+        <node>/position/altitude-ft</node>
+        <type>float</type>
+        <format>%.3f</format>
+      </chunk>
+
+      <chunk>
+        <name>airspeed_kt</name>
+        <node>/velocities/airspeed-kt</node>
+        <type>float</type>
+        <format>%.3f</format>
+      </chunk>
+
+      <chunk>
+        <name>v_north_fps</name>
+        <node>/velocities/speed-north-fps</node>
+        <type>float</type>
+        <format>%.4f</format>
+      </chunk>
+
+      <chunk>
+        <name>v_east_fps</name>
+        <node>/velocities/speed-east-fps</node>
+        <type>float</type>
+        <format>%.4f</format>
+      </chunk>
+
+      <chunk>
+        <name>v_down_fps</name>
+        <node>/velocities/speed-down-fps</node>
+        <type>float</type>
+        <format>%.4f</format>
+      </chunk>
+
+      <chunk>
+        <name>qbar_psf</name>
+        <node>/fdm/jsbsim/aero/qbar-psf</node>
+        <type>float</type>
+        <format>%.4f</format>
+      </chunk>
+
+      <chunk>
+        <name>p_static_inhg</name>
+        <node>/environment/pressure-inhg</node>
+        <type>float</type>
+        <format>%.5f</format>
+      </chunk>
+
+      <chunk>
+        <name>n_pilot_x</name>
+        <node>/fdm/jsbsim/accelerations/n-pilot-x-norm</node>
+        <type>float</type>
+        <format>%.5f</format>
+      </chunk>
+
+      <chunk>
+        <name>n_pilot_y</name>
+        <node>/fdm/jsbsim/accelerations/n-pilot-y-norm</node>
+        <type>float</type>
+        <format>%.5f</format>
+      </chunk>
+
+      <chunk>
+        <name>n_pilot_z</name>
+        <node>/fdm/jsbsim/accelerations/n-pilot-z-norm</node>
+        <type>float</type>
+        <format>%.5f</format>
+      </chunk>
+    </output>
+  </generic>
+</PropertyList>

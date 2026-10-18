@@ -1,31 +1,31 @@
 /*
- * Donanım spike'ı — adım 2-3: USB CDC echo + kart içi zaman ölçümü.
+ * HIL firmware — şimdilik ICD loopback modu.
  *
- * Kart USB-C üzerinden PC'ye sanal seri port (COMx) olarak görünür; gelen her
- * paketi geri yollar. PC tarafı (firmware/tools/usb_rtt.py) gidiş-dönüş
- * süresini ölçer.
+ * Kart USB-C üzerinden sanal seri port olarak görünür. Köprüden gelen bayt
+ * akışını ICD çerçevesi olarak çözer (icd/c/icd_frame.c); her geçerli sensör
+ * paketine bir aktüatör paketiyle cevap verir. Otopilot henüz yok: aktüatör
+ * alanları sensör alanlarından PC'nin de hesaplayabileceği basit toplamlarla
+ * üretilir (loopback_fill). PC tarafı (firmware/tools/icd_loopback.py) bu
+ * toplamları kendisi de hesaplayıp karşılaştırır; böylece struct'ın her
+ * alanının iki tarafta aynı ofsette olduğu uçtan uca doğrulanır.
+ * Otopilot geldiğinde loopback_fill'in yerini autopilot_step() alacak.
  *
- * Cevap paketi, gelen paketin aynısıdır; yalnız 4..11. baytlara kartın kendi
- * ölçümü yazılır (little-endian uint32, DWT çevrim sayısı, 1 çevrim = 1/96 MHz):
- *   [0..3]   sıra no (aynen geri)
- *   [4..7]   bu paketin gelişi ile bir öncekinin gelişi arası  -> döngü periyodu/jitter
- *   [8..11]  paketin gelişinden cevabın hazırlanmasına kadar   -> kartın tepki süresi
- *   [12..]   aynen geri
- * Geliş anı USB kesmesinde damgalanır. HIL'de kart pakete senkron çalışacağı
- * için (paket = tick, Karar 6) paketler arası süre kartın döngü periyodudur.
+ * Zamanlama (DWT çevrim sayacı, 1 çevrim = 1/96 MHz):
+ *   period_cyc  : bu sensör çerçevesiyle bir öncekinin tamamlanması arası
+ *   compute_cyc : çerçevenin tamamlanmasından cevabın hazırlanmasına kadar
+ * "Tamamlanma anı" = çerçevenin son baytını taşıyan USB paketinin kesmede
+ * damgalandığı an. HIL'de kart pakete senkron çalışır (paket = tick, Karar 6).
  *
- * Saat: HSE 25 MHz kristal -> PLL -> SYSCLK 96 MHz, USB 48 MHz.
- *   96 MHz seçildi (F411'in tavanı 100 MHz) çünkü USB tam 48 MHz ister ve
- *   100 MHz ile bu tutturulamaz.
- *
- * LED (PC13, ters mantık): 1 Hz yanıp sönme = çalışıyor.
- *   Hızlı (~10 Hz) yanıp sönme = saat kurulamadı (Error_Handler).
- *
- * Zamanlama pini PB0: bayt gelince HIGH, cevap USB'ye verilince LOW.
- *   Logic analyzer ile kartın echo'ya harcadığı süre görülür (adım 3).
+ * Saat: HSE 25 MHz -> PLL -> SYSCLK 96 MHz, USB 48 MHz.
+ * LED (PC13): 1 Hz heartbeat. Hızlı yanıp sönme = saat kurulamadı.
+ * PB0: sensör çerçevesi tamamlanınca HIGH, cevap USB'ye verilince LOW.
  */
+#include <string.h>
+
 #include "stm32f4xx_hal.h"
 #include "usb_cdc.h"
+#include "icd_frame.h"
+#include "profile.h"
 
 #define TIMING_PORT GPIOB
 #define TIMING_PIN  GPIO_PIN_0
@@ -35,47 +35,88 @@ static void GPIO_Init(void);
 static void DWT_Init(void);
 void Error_Handler(void);
 
-static void put_u32(uint8_t *p, uint32_t v)
+static icd_parser_t parser;
+volatile uint32_t g_prof[10];
+
+/* Otopilotun yerini tutan geçici fonksiyon. Toplama sırası PC tarafındaki
+ * kontrolle aynı olmalı (float toplama sıraya duyarlıdır). Çarpma yok ki
+ * derleyici FMA'ya çevirip PC ile bit düzeyinde farklı sonuç üretmesin. */
+static void loopback_fill(const icd_sensor_t *s, icd_actuator_t *a)
 {
-    p[0] = (uint8_t)v;
-    p[1] = (uint8_t)(v >> 8);
-    p[2] = (uint8_t)(v >> 16);
-    p[3] = (uint8_t)(v >> 24);
+    a->seq = s->seq;
+    a->aileron = s->gyro[0] + s->gyro[1] + s->gyro[2];
+    a->elevator = s->accel[0] + s->accel[1] + s->accel[2];
+    a->rudder = s->mag[0] + s->mag[1] + s->mag[2];
+    a->throttle = s->baro_pa + s->pitot_pa + s->gps_alt_m
+                + s->gps_vel_ned[0] + s->gps_vel_ned[1] + s->gps_vel_ned[2];
+    a->status = s->valid;
 }
 
 int main(void)
 {
-    uint8_t pending[63];
-    uint32_t pending_len = 0;
+    uint8_t rx[64];
+    uint8_t tx_frame[ICD_MAX_FRAME];
+    uint32_t tx_len = 0;
     uint32_t last_blink = 0;
-    uint32_t prev_rx = 0;
+    uint32_t prev_done = 0;
     int have_prev = 0;
 
     HAL_Init();
     SystemClock_Config();
     GPIO_Init();
     DWT_Init();
+    icd_parser_init(&parser);
     usb_cdc_init();
 
     while (1) {
-        if (pending_len == 0U) {
-            pending_len = usb_cdc_read(pending, sizeof(pending));
-            if (pending_len > 0U) {
-                TIMING_PORT->BSRR = TIMING_PIN; /* set: tek komut, HAL çağrısından hızlı */
-                uint32_t rx = usb_cdc_last_rx_cycles();
-                /* İşaretsiz çıkarma sayaç taşmasını (her ~44,7 s) doğru halleder. */
-                uint32_t period = have_prev ? rx - prev_rx : 0U;
-                prev_rx = rx;
-                have_prev = 1;
-                if (pending_len >= 12U) {
-                    put_u32(&pending[4], period);
-                    put_u32(&pending[8], DWT->CYCCNT - rx);
+        /* Önceki cevap henüz USB'ye verilmediyse yeni bayt okumuyoruz; gelen
+         * baytlar halka tamponda bekler. Kilitli adımda bu durum olmaz. */
+        if (tx_len == 0U) {
+            uint32_t n = usb_cdc_read(rx, sizeof(rx));
+            uint32_t t_read = DWT->CYCCNT;
+            for (uint32_t i = 0; i < n; i++) {
+                if (!icd_parser_feed(&parser, rx[i])) {
+                    continue;
                 }
+                if (parser.msg_id != ICD_MSG_SENSOR_ID || parser.len != ICD_MSG_SENSOR_SIZE) {
+                    continue;
+                }
+
+                uint32_t t_parsed = DWT->CYCCNT;
+                uint32_t done = usb_cdc_last_rx_cycles();
+                uint32_t irq_at_done = g_prof[9];
+                TIMING_PORT->BSRR = TIMING_PIN;
+
+                icd_sensor_t s;
+                icd_actuator_t a;
+                memcpy(&s, parser.payload, sizeof(s)); /* hizalı kopya */
+                memset(&a, 0, sizeof(a));
+                loopback_fill(&s, &a);
+                uint32_t t_filled = DWT->CYCCNT;
+
+                /* İşaretsiz çıkarma sayaç taşmasını (her ~44,7 s) doğru halleder. */
+                a.period_cyc = have_prev ? done - prev_done : 0U;
+                prev_done = done;
+                have_prev = 1;
+                a.rx_errors = (uint16_t)(parser.crc_errors + parser.len_errors);
+                a.compute_cyc = DWT->CYCCNT - done;
+
+                tx_len = icd_encode(ICD_MSG_ACTUATOR_ID, &a, sizeof(a),
+                                    tx_frame, sizeof(tx_frame));
+                g_prof[3] = t_read - done;
+                g_prof[4] = t_parsed - done;
+                g_prof[5] = t_filled - done;
+                g_prof[6] = DWT->CYCCNT - done;
+                g_prof[7]++;
+                g_prof[8] = g_prof[9] - irq_at_done;
+                /* Bir okumada birden fazla sensör çerçevesi varsa yalnız
+                 * sonuncusu cevaplanır: köprü her cevabı bekler, bu durum
+                 * ancak bir aksaklıktan sonra oluşur. */
             }
         }
-        if (pending_len > 0U && usb_cdc_try_write(pending, pending_len)) {
-            pending_len = 0;
-            TIMING_PORT->BSRR = (uint32_t)TIMING_PIN << 16U; /* reset */
+        if (tx_len > 0U && usb_cdc_try_write(tx_frame, tx_len)) {
+            tx_len = 0;
+            TIMING_PORT->BSRR = (uint32_t)TIMING_PIN << 16U;
         }
 
         if (HAL_GetTick() - last_blink >= 500U) {
@@ -96,7 +137,8 @@ static void SystemClock_Config(void)
     /* VCO girişi = 25 MHz / M(25) = 1 MHz
      * VCO çıkışı = 1 MHz * N(192) = 192 MHz
      * SYSCLK     = 192 / P(2) = 96 MHz
-     * USB (48)   = 192 / Q(4) = 48 MHz */
+     * USB (48)   = 192 / Q(4) = 48 MHz
+     * 96 MHz seçildi (tavan 100 MHz) çünkü USB tam 48 MHz ister. */
     osc.OscillatorType = RCC_OSCILLATORTYPE_HSE;
     osc.HSEState = RCC_HSE_ON;
     osc.PLL.PLLState = RCC_PLL_ON;

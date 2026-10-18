@@ -11,6 +11,8 @@ dependencies = [
     "numpy>=1.26",
     "scipy>=1.11",
     "pyyaml>=6",
+    "pyserial>=3.5",
+    "matplotlib>=3.8",
 ]
 
 [project.optional-dependencies]
@@ -18,7 +20,8 @@ gcs = ["PyQt6>=6.6", "pyqtgraph>=0.13"]
 dev = ["pytest>=8"]
 
 [tool.setuptools]
-packages = ["sim", "gcs", "analysis"]
+# Dizinler yol haritasındaki sırayla eklendikçe buraya girer.
+packages = ["icd", "icd.generated", "bridge"]
 
 [tool.pytest.ini_options]
-testpaths = ["sim/tests", "tests", "analysis/tests"]
+testpaths = ["icd/tests", "bridge/tests"]
