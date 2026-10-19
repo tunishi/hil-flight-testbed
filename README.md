@@ -28,7 +28,8 @@ FlightGear ──UDP──► bridge/ (Python: sensör modelleri, arıza enjeksi
 | `flightgear/` | Generic protocol XML'leri, başlatma betikleri, UDP köprü testi | çalışıyor |
 | `firmware/` | STM32F411 platform katmanı (PlatformIO): saat, USB CDC, ICD çözücü, zaman ölçümü | loopback modu |
 | `icd/` | Mesaj tanımları (tek kaynak `messages.yaml`) + C/Python üretimi + çerçeveleme | çalışıyor, testli |
-| `bridge/` | Köprü katmanı: karta bağlantı (`mcu_link.py`); sensör modelleri ve `transform/` sırada | başladı |
+| `bridge/` | Köprü katmanı: karta (`mcu_link.py`) ve FlightGear'a (`fg_link.py`) bağlantı, `transform/`, `sensors/` (hata modelleri), canlı zincir (`tools/chain_demo.py`, `tools/live_view.py`) | çalışıyor, testli |
+| `analysis/` | Allan sapması (ileride zamanlama ve kestirim hatası analizi) | başladı |
 | `autopilot/` | Donanımdan bağımsız kestirim + kontrol çekirdeği (C), SIL ve HIL aynı kaynak | sırada |
 | `data/` | Ham ölçüm kayıtları ve grafikler | |
 

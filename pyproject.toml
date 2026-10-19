@@ -21,7 +21,10 @@ dev = ["pytest>=8"]
 
 [tool.setuptools]
 # Dizinler yol haritasındaki sırayla eklendikçe buraya girer.
-packages = ["icd", "icd.generated", "bridge"]
+packages = ["icd", "icd.generated", "bridge", "bridge.transform", "bridge.sensors", "analysis"]
+
+[tool.setuptools.package-data]
+"bridge.sensors" = ["params.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["icd/tests", "bridge/tests"]

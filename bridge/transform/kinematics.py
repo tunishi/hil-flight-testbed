@@ -72,6 +72,11 @@ def isa_pressure(alt_m):
     return 101325.0 * (1.0 - 2.25577e-5 * alt_m) ** 5.25588
 
 
+def isa_altitude(p_pa):
+    """isa_pressure'ın tersi: basınçtan irtifa [m] (basınç irtifası)."""
+    return (1.0 - (p_pa / 101325.0) ** (1.0 / 5.25588)) / 2.25577e-5
+
+
 @dataclass
 class Truth:
     """Bir tikteki ideal (hatasız) sensör değerleri + referans durum (SI)."""

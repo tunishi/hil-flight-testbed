@@ -1,0 +1,66 @@
+# Sensör hata modeli parametreleri (DESIGN.md "Sensör paketi" tablosu).
+#
+# Hepsi SI biriminde; yorumda veri sayfasındaki alışılmış birim de var.
+# Başlangıç değerleri LİTERATÜR/VERİ SAYFASI varsayılanıdır. Gerçek MPU6050
+# üzerinde Allan varyansı ölçüldükçe gyro/accel değerleri güncellenecek;
+# değiştirilen her değerin yanına kaynağını (ölçüm dosyası) yaz.
+#
+# "turn_on_*" değerleri her açılışta (her seed'de) bir kez çekilen sabit
+# hatanın standart sapmasıdır. Bunlar fabrika toleransı değil, KALİBRASYON
+# SONRASI kalan hata olarak alındı: gerçek uçakta da yerde kalibrasyon yapılır.
+
+gyro:
+  rate_hz: 100
+  # MPU6050 veri sayfası: rate noise spectral density 0.005 °/s/√Hz
+  # -> 100 Hz'de beyaz gürültü std = 0.005 * √100 = 0.05 °/s (veri sayfasındaki
+  #    "total RMS noise 0.05 °/s" ile tutarlı)
+  noise_density: 8.73e-5        # rad/s/√Hz   (açısal rastgele yürüyüş, ARW)
+  # Bias'ın yavaş sürüklenmesi (rate random walk). Tüketici MEMS için tipik
+  # mertebe; ölçümle güncellenecek. 10 dakikada ~0.05 °/s sürüklenme demek.
+  rate_random_walk: 3.5e-5      # rad/s/√s    (0.002 °/s/√s)
+  turn_on_bias_sigma: 1.75e-3   # rad/s       (0.1 °/s, kalibrasyon artığı)
+
+accel:
+  rate_hz: 100
+  # MPU6050 veri sayfası: 400 µg/√Hz -> 100 Hz'de std ~4 mg
+  noise_density: 3.92e-3        # m/s^2/√Hz
+  turn_on_bias_sigma: 0.098     # m/s^2       (10 mg, kalibrasyon artığı)
+  scale_sigma: 0.01             # oransal     (%1; veri sayfası toleransı %3, kalibrasyon öncesi)
+
+mag:
+  rate_hz: 50
+  # HMC5883L / QMC5883L sınıfı: gürültü tabanı ~2-3 mG
+  noise_sigma: 0.3              # µT
+  # Hard iron: gövdedeki sabit mıknatıslanmanın eklediği sabit sapma.
+  hard_iron_sigma: 2.0          # µT, eksen başına (kalibrasyon artığı)
+  # Soft iron: alanı yöne göre büken/ölçekleyen simetrik matris, I + E.
+  soft_iron_sigma: 0.02         # E'nin elemanları, oransal
+
+baro:
+  rate_hz: 20
+  # MS5611 / BMP280 en yüksek çözünürlük: ~1.2-1.5 Pa RMS (~0.1 m)
+  noise_sigma: 1.5              # Pa
+  delay_s: 0.03                 # dönüşüm + iç filtre gecikmesi
+  # Sıcaklığa bağlı yavaş sürüklenme, rastgele yürüyüş olarak.
+  # 10 dakikada ~5 Pa (~0.4 m).
+  drift_random_walk: 0.2        # Pa/√s
+
+pitot:
+  rate_hz: 20
+  # MS4525DO sınıfı fark basınç sensörü
+  noise_sigma: 2.0              # Pa   (25 m/s'de q ~ 380 Pa)
+  scale_sigma: 0.02             # oransal (ArduPilot'taki ARSPD_RATIO belirsizliğinin karşılığı)
+
+gps:
+  rate_hz: 5
+  # u-blox NEO-M8N sınıfı: yatay 2.5 m CEP
+  delay_s: 0.2
+  # Yavaş değişen konum hatası: birinci derece Gauss-Markov (iyonosfer,
+  # uydu geometrisi). tau uzun olduğu için birkaç dakikalık uçuşta neredeyse
+  # sabit bir kayma gibi görünür.
+  pos_gm_sigma_h: 1.5           # m, kuzey ve doğu
+  pos_gm_sigma_v: 3.0           # m, aşağı
+  pos_gm_tau_s: 300.0
+  pos_white_sigma_h: 0.3        # m
+  pos_white_sigma_v: 0.5        # m
+  vel_white_sigma: 0.1          # m/s, eksen başına
