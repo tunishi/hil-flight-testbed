@@ -159,7 +159,7 @@ def main():
                     "t": tick * PERIOD_S,
                     "p": [math.degrees(tr.gyro[0]), math.degrees(m.gyro[0])],
                     "az": [tr.accel[2] / G0, m.accel[2] / G0],
-                    "alt": [tr.alt_m, isa_altitude(m.baro_pa), m.gps_alt_m],
+                    "alt": [tr.alt_m, isa_altitude(m.baro_pa), m.gps_alt_m, isa_altitude(tr.baro_pa)],
                     "ias": [tr.airspeed, math.sqrt(max(m.pitot_pa, 0.0) * 2 / RHO0)],
                     "roll": math.degrees(tr.euler[0]), "pitch": math.degrees(tr.euler[1]),
                     "ok": ok, "rtt": rtt_ms, "comp": comp_us,
@@ -249,12 +249,17 @@ def plot(a, seed, with_card, png_path):
     fig, ax = plt.subplots(5, 1, figsize=(13, 15), sharex=True)
     x = ax[0]
     # Gürültü (~0.05 °/s) uçuştaki p'nin (onlarca °/s) yanında görünmez; hatayı çiz.
-    for i, (ax_name, col) in enumerate((("p", meas_c), ("q", gps_c), ("r", true_c))):
-        x.plot(t, np.degrees(a[:, c[f"{ax_name}_meas"]] - a[:, c[f"{ax_name}_true"]]),
-               color=col, lw=0.6, label=f"{ax_name} olcum - gercek")
-    x.axhline(0, color="k", lw=0.8)
+    # Turuncu bu grafikte hep "gerçek" demek; eksenler için turuncu kullanılmaz.
+    # Hatanın kendisi gürültülü olduğu için her eksenin 1 s ortalaması (bias) kalın çizilir.
+    k = TICK_HZ
+    for ax_name, col in (("p", "#2b6cb0"), ("q", "#805ad5"), ("r", "#319795")):
+        e = np.degrees(a[:, c[f"{ax_name}_meas"]] - a[:, c[f"{ax_name}_true"]])
+        x.plot(t, e, color=col, lw=0.4, alpha=0.35)
+        x.plot(t[k - 1:], np.convolve(e, np.ones(k) / k, "valid"), color=col, lw=2.2,
+               label=f"{ax_name}: olcum - gercek (ince: ham, kalin: 1 s ortalama = bias)")
+    x.axhline(0, color="k", lw=1.0, label="sifir = hatasiz sensor")
     x.set_ylabel("[°/s]")
-    x.set_title("jiroskop hatasi: acilis bias'i + beyaz gurultu + rastgele yuruyus")
+    x.set_title("jiroskop hatasi = olcum - gercek  (bias: her eksenin sifirdan sabit kaymasi; etrafindaki titresim: gurultu)")
     x = ax[1]
     x.plot(t, a[:, c["az_meas"]] / G0, color=meas_c, lw=0.6, label="ivmeolcer olcumu")
     x.plot(t, a[:, c["az_true"]] / G0, color=true_c, lw=1.6, label="gercek (transform)")
