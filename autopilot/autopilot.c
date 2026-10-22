@@ -1,15 +1,21 @@
 /*
- * Otopilot çekirdeği: kestirim + (sırada) kaskad PID.
+ * Otopilot çekirdeği: kestirim (tamamlayıcı filtre) + kaskad PID.
  *
  * Tek örnek, statik durum: dinamik bellek yok (Karar 4). Kartta da PC'de de
  * aynı derlenir.
  */
 #include "autopilot.h"
 
+#include "control/cascade.h"
 #include "estimator/cf.h"
+
+#define DEG 0.0174532925f
 
 static ap_config g_cfg;
 static cf_state g_cf;
+static cascade_state g_ctl;
+static ap_targets g_tg;
+static uint32_t g_was_engaged;
 
 void ap_default_config(ap_config *cfg)
 {
@@ -23,25 +29,72 @@ void ap_default_config(ap_config *cfg)
     cfg->kp_align = 2.0f;
     cfg->alt_omega = 1.0f;
     cfg->airspeed_tau = 0.2f;
+
+    /* Kontrol kazançları — başlangıç değerleri, c172p ~45-50 m/s için.
+     * Kayıttan: aileron 0.25 -> p ~0.16 rad/s, elevator 0.15 -> q ~0.1 rad/s.
+     * SIL'de FlightGear ile ayarlanacak. */
+    cfg->p_kp = 1.5f;
+    cfg->p_ki = 0.5f;
+    cfg->q_kp = 2.0f;
+    cfg->q_ki = 1.5f;
+    cfg->r_kp = 1.0f;
+    cfg->roll_kp = 2.0f;
+    cfg->pitch_kp = 1.5f;
+    cfg->p_max = 30.0f * DEG;
+    cfg->q_max = 15.0f * DEG;
+    cfg->hdg_kp = 1.0f;
+    cfg->roll_max = 25.0f * DEG;
+    cfg->alt_kp = 0.004f;
+    cfg->alt_ki = 0.0004f;
+    cfg->alt_kv = 0.015f;
+    cfg->pitch_min = -8.0f * DEG;
+    cfg->pitch_max = 12.0f * DEG;
+    cfg->spd_kp = 0.05f;
+    cfg->spd_ki = 0.01f;
+    cfg->thr_trim = 0.65f;
 }
 
 void ap_init(const ap_config *cfg)
 {
     g_cfg = *cfg;
     cf_init(&g_cf);
+    cascade_init(&g_ctl, &g_cfg);
+    g_tg.alt = g_tg.heading = g_tg.airspeed = 0.0f;
+    g_tg.engaged = 0;
+    g_was_engaged = 0;
+}
+
+void ap_set_targets(const ap_targets *tg)
+{
+    g_tg = *tg;
 }
 
 void ap_step(const ap_sensors *in, float dt, ap_output *out)
 {
     cf_step(&g_cf, &g_cfg, in, dt);
     cf_estimate(&g_cf, &out->est);
-    /* Kontrol henüz yok: yüzeyler nötr, gaz kapalı. */
-    out->aileron = 0.0f;
-    out->elevator = 0.0f;
-    out->rudder = 0.0f;
-    out->throttle = 0.0f;
+
+    if (!g_tg.engaged) {
+        out->aileron = out->elevator = out->rudder = 0.0f;
+        out->throttle = 0.0f;
+        out->roll_cmd = out->pitch_cmd = 0.0f;
+        g_was_engaged = 0;
+        return;
+    }
+    if (!g_was_engaged) {
+        /* Devreye girişte integraller sıfırdan başlar: önceki devreye almadan kalma
+         * birikim ani bir yüzey sıçraması yapmasın. */
+        cascade_init(&g_ctl, &g_cfg);
+        g_was_engaged = 1;
+    }
+    /* İç halka filtrenin bulduğu bias'tan arındırılmış jiroskopla çalışır. */
+    float rates[3];
+    for (int i = 0; i < 3; i++)
+        rates[i] = (in->valid & 1u) ? in->gyro[i] - out->est.gyro_bias[i] : 0.0f;
+    cascade_step(&g_ctl, &g_cfg, &g_tg, &out->est, rates, dt, out);
 }
 
 uint32_t ap_sizeof_sensors(void) { return sizeof(ap_sensors); }
 uint32_t ap_sizeof_output(void) { return sizeof(ap_output); }
 uint32_t ap_sizeof_config(void) { return sizeof(ap_config); }
+uint32_t ap_sizeof_targets(void) { return sizeof(ap_targets); }

@@ -1,0 +1,272 @@
+"""
+SIL uçuşu: FlightGear'daki uçağı PC'de koşan otopilot C kodu uçurur.
+
+Her 100 Hz tikte:
+  FlightGear durumu -> transform -> sensör hata modelleri (tek seed)
+  -> otopilot C çekirdeği (autopilot/sil.py, ctypes) -> kumandalar FlightGear'a
+
+Kartın yerinde aynı C kodunun DLL'i var (Karar 5). Kart yolu (HIL) aynı
+döngüyü ICD üzerinden kuracak.
+
+Akış:
+  1. (isteğe bağlı) motor telnet ile çalıştırılır (flightgear/engine_start.py)
+  2. filtre hizalanırken (align_time) otopilot kapalı, uçak serbest
+  3. devreye girer: hedefler o anki irtifa / heading, hız --hiz
+  4. senaryo: --irtifa-adim saniyesinde +50 m, --heading-adim saniyesinde +30°
+
+Önce: flightgear/start_hil_havada.bat; FlightGear açıldıktan sonra ~20 s
+bekle (açılıştaki arazi yükleme donmaları, DESIGN.md "FlightGear donmaları").
+
+Kullanım:
+  python bridge/tools/sil_fly.py                    # motoru çalıştırır, 160 s
+  python bridge/tools/sil_fly.py --motor-yok --sure 60
+Bitirmek için pencerede q. Canlı grafik: python bridge/tools/live_view.py
+Çıktı: data/sil/ altına kayıt (CSV, seed başlıkta) + grafik.
+"""
+import argparse
+import csv
+import gc
+import json
+import math
+import msvcrt
+import os
+import signal
+import socket
+import sys
+import time
+from datetime import datetime
+
+import numpy as np
+
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.insert(0, REPO)
+
+from autopilot.sil import Autopilot, sensors_from_icd  # noqa: E402
+from bridge.fg_link import FgLink  # noqa: E402
+from bridge.sensors import TICK_HZ, SensorSuite  # noqa: E402
+from bridge.tools.chain_demo import COLS as CHAIN_COLS, RHO0, TELEM_ADDR, wait_fg  # noqa: E402
+from bridge.transform import G0, truth_from_fg  # noqa: E402
+from bridge.transform.kinematics import isa_altitude  # noqa: E402
+
+DATA_DIR = os.path.join(REPO, "data", "sil")
+PERIOD_S = 1.0 / TICK_HZ
+
+# Zincir kaydıyla aynı sütunlar (replay ve yakın grafik araçları aynen çalışsın),
+# sonuna otopilotun kestirimi, komutları ve hedefleri.
+COLS = CHAIN_COLS + [
+    "imu_t_us", "mag_t_us", "baro_t_us", "pitot_t_us", "gps_t_us", "valid",
+    "est_roll", "est_pitch", "est_yaw", "est_alt", "est_vz", "est_airspeed",
+    "est_bias_p", "est_bias_q", "est_bias_r",
+    "ail", "ele", "rud", "thr", "roll_cmd", "pitch_cmd",
+    "tgt_alt", "tgt_hdg", "tgt_spd", "engaged"]
+
+
+def start_engine():
+    sys.path.insert(0, os.path.join(REPO, "flightgear"))
+    import engine_start
+    print("Motor calistiriliyor (telnet; simulasyon 25 s'yi gecene kadar bekler)...")
+    s = engine_start.connect()
+    engine_start.read_all(s, wait=1.0)
+    engine_start.wait_until_ready(s)
+    for path, value in engine_start.SETUP:
+        engine_start.cmd(s, f"set {path} {value}")
+    time.sleep(1)
+    ok = engine_start.start_engine(s) and engine_start.is_running(s)
+    s.close()
+    print("  motor calisiyor" if ok else "  MOTOR CALISMADI — gaz etkisiz olacak")
+    return ok
+
+
+def main():
+    ap_ = argparse.ArgumentParser()
+    ap_.add_argument("--sure", type=float, default=160.0, help="ucus suresi [s], 0 = q'ya kadar")
+    ap_.add_argument("--seed", type=int, default=42)
+    ap_.add_argument("--hiz", type=float, default=45.0, help="hedef gosterge hava hizi [m/s]")
+    ap_.add_argument("--irtifa-adim", type=float, default=40.0, help="+50 m adiminin zamani [s], <0 kapali")
+    ap_.add_argument("--heading-adim", type=float, default=100.0, help="+30 derece adiminin zamani [s], <0 kapali")
+    ap_.add_argument("--motor-yok", action="store_true", help="motoru calistirma (zaten calisiyorsa)")
+    args = ap_.parse_args()
+
+    if not args.motor_yok:
+        start_engine()
+
+    suite = SensorSuite(args.seed)
+    ap = Autopilot()
+    align_s = ap.cfg.align_time + 1.0
+    telem = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    rows = []
+    skipped = 0
+    engaged = False
+    tgt = [0.0, 0.0, args.hiz]
+    alt_step_done = hdg_step_done = False
+    fg = FgLink()
+    try:
+        st = wait_fg(fg)
+        print(f"Ucus basliyor. seed={args.seed}. Ilk {align_s:.0f} s filtre hizalaniyor, otopilot kapali. "
+              f"Bitirmek icin bu pencerede q.")
+        gc.disable()
+        t0 = time.perf_counter()
+        next_t = t0 + PERIOD_S
+        tick = 0
+        ctl = (0.0, 0.0, 0.0, 0.0)
+        while args.sure <= 0 or tick * PERIOD_S < args.sure:
+            now = time.perf_counter()
+            if now > next_t:
+                miss = math.floor((now - next_t) / PERIOD_S) + 1
+                skipped += miss
+                next_t += miss * PERIOD_S
+                tick += miss
+            t = tick * PERIOD_S
+
+            new = fg.latest()
+            if new is not None:
+                st = new
+            tr = truth_from_fg(st)
+            m = suite.step(tr, tick)
+            out = ap.step(sensors_from_icd(m), PERIOD_S)
+            e = out.est
+
+            # Senaryo: hedefler ve devreye alma.
+            if not engaged and t >= align_s:
+                tgt = [e.alt, e.yaw, args.hiz]
+                engaged = True
+                print(f"  t={t:6.1f} s  otopilot devrede: irtifa {e.alt:.0f} m, heading {math.degrees(e.yaw):.0f}°, "
+                      f"hiz {args.hiz:.0f} m/s")
+            if engaged and not alt_step_done and 0 <= args.irtifa_adim <= t:
+                tgt[0] += 50.0
+                alt_step_done = True
+                print(f"  t={t:6.1f} s  irtifa adimi: hedef {tgt[0]:.0f} m")
+            if engaged and not hdg_step_done and 0 <= args.heading_adim <= t:
+                tgt[1] = (tgt[1] + math.radians(30)) % (2 * math.pi)
+                hdg_step_done = True
+                print(f"  t={t:6.1f} s  heading adimi: hedef {math.degrees(tgt[1]):.0f}°")
+            ap.set_targets(*tgt, engaged=engaged)
+
+            while time.perf_counter() < next_t:
+                pass
+            next_t += PERIOD_S
+
+            if engaged:
+                ctl = (out.aileron, out.elevator, out.rudder, out.throttle)
+                fg.send_controls(*ctl)
+
+            rows.append([tick, now - t0, st["t_sim"], *tr.gyro, *m.gyro, *tr.accel, *m.accel,
+                         *tr.mag, *m.mag, tr.baro_pa, m.baro_pa, tr.pitot_pa, m.pitot_pa,
+                         tr.lat_deg, tr.lon_deg, tr.alt_m, m.gps_lat_e7 * 1e-7, m.gps_lon_e7 * 1e-7, m.gps_alt_m,
+                         *np.degrees(tr.euler), tr.airspeed, -1, -1.0, -1.0, -1,
+                         m.imu_t_us, m.mag_t_us, m.baro_t_us, m.pitot_t_us, m.gps_t_us, m.valid,
+                         e.roll, e.pitch, e.yaw, e.alt, e.vz, e.airspeed, *e.gyro_bias,
+                         *ctl, out.roll_cmd, out.pitch_cmd, *tgt, int(engaged)])
+
+            if tick % 2 == 0:
+                telem.sendto(json.dumps({
+                    "t": t,
+                    "p": [math.degrees(tr.gyro[0]), math.degrees(m.gyro[0])],
+                    "az": [tr.accel[2] / G0, m.accel[2] / G0],
+                    "alt": [tr.alt_m, isa_altitude(m.baro_pa), m.gps_alt_m, isa_altitude(tr.baro_pa)],
+                    "ias": [tr.airspeed, math.sqrt(max(m.pitot_pa, 0.0) * 2 / RHO0)],
+                    "roll": math.degrees(tr.euler[0]), "pitch": math.degrees(tr.euler[1]),
+                    "ok": -1, "rtt": -1.0, "comp": -1.0, "lost": 0, "skipped": skipped, "seed": args.seed,
+                }).encode(), TELEM_ADDR)
+            tick += 1
+            if tick % 25 == 0 and msvcrt.kbhit() and msvcrt.getwch().lower() == "q":
+                break
+    except KeyboardInterrupt:
+        pass
+    finally:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        gc.enable()
+        # Bırakırken yüzeyleri nötrle, gazı koru: uçak düz süzülsün.
+        fg.send_controls(0.0, 0.0, 0.0, ctl[3])
+        fg.close()
+
+    if rows:
+        report(rows, args, skipped)
+
+
+def report(rows, args, skipped):
+    os.makedirs(DATA_DIR, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    base = os.path.join(DATA_DIR, f"sil_seed{args.seed}_{stamp}")
+    with open(base + ".csv", "w", newline="") as f:
+        f.write(f"# seed={args.seed} tick_hz={TICK_HZ} mod=sil hiz={args.hiz} "
+                f"irtifa_adim={args.irtifa_adim} heading_adim={args.heading_adim} params=bridge/sensors/params.yaml\n")
+        w = csv.writer(f)
+        w.writerow(COLS)
+        w.writerows(rows)
+    a = np.array(rows, dtype=float)
+    print(f"\n{len(a)} tik, atlanan {skipped}")
+    plot(a, args.seed, base + ".png")
+    print(f"kayit: {os.path.relpath(base, REPO)}.csv / .png")
+
+
+def plot(a, seed, png_path):
+    c = {k: i for i, k in enumerate(COLS)}
+    t = a[:, c["tick"]] * PERIOD_S
+    eng = a[:, c["engaged"]] > 0
+
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    TRUE_C, EST_C, TGT_C = "#c05621", "#2b6cb0", "#2f855a"
+    fig, ax = plt.subplots(6, 1, figsize=(13, 19), sharex=True)
+
+    def tgt_line(x, y):
+        yy = np.where(eng, y, np.nan)
+        x.plot(t, yy, color=TGT_C, lw=1.8, ls="--", label="hedef")
+
+    x = ax[0]
+    x.plot(t, isa_altitude(a[:, c["baro_true_pa"]]), color=TRUE_C, lw=2.2, label="gercek (basinc irtifasi)")
+    x.plot(t, a[:, c["est_alt"]], color=EST_C, lw=1.0, label="otopilotun kestirimi")
+    tgt_line(x, a[:, c["tgt_alt"]])
+    x.set_ylabel("irtifa [m]")
+    x.set_title("Irtifa tutma ve +50 m adimi")
+
+    x = ax[1]
+    x.plot(t, a[:, c["heading"]], color=TRUE_C, lw=2.2, label="gercek")
+    x.plot(t, np.degrees(a[:, c["est_yaw"]]), color=EST_C, lw=1.0, label="kestirim")
+    tgt_line(x, np.degrees(a[:, c["tgt_hdg"]]))
+    x.set_ylabel("heading [°]")
+    x.set_title("Heading tutma ve +30° adimi")
+
+    x = ax[2]
+    x.plot(t, a[:, c["airspeed"]], color=TRUE_C, lw=2.2, label="gercek")
+    x.plot(t, a[:, c["est_airspeed"]], color=EST_C, lw=1.0, label="kestirim (pitot)")
+    tgt_line(x, a[:, c["tgt_spd"]])
+    x.set_ylabel("hava hizi [m/s]")
+    x.set_title("Hava hizi tutma (gaz ile)")
+
+    x = ax[3]
+    x.plot(t, a[:, c["roll"]], color=TRUE_C, lw=2.2, label="gercek")
+    x.plot(t, np.degrees(a[:, c["est_roll"]]), color=EST_C, lw=1.0, label="kestirim")
+    tgt_line(x, np.degrees(a[:, c["roll_cmd"]]))
+    x.set_ylabel("roll [°]")
+    x.set_title("Roll (hedef = dis halkanin istedigi)")
+
+    x = ax[4]
+    x.plot(t, a[:, c["pitch"]], color=TRUE_C, lw=2.2, label="gercek")
+    x.plot(t, np.degrees(a[:, c["est_pitch"]]), color=EST_C, lw=1.0, label="kestirim")
+    tgt_line(x, np.degrees(a[:, c["pitch_cmd"]]))
+    x.set_ylabel("pitch [°]")
+    x.set_title("Pitch (hedef = dis halkanin istedigi)")
+
+    x = ax[5]
+    for k, col in (("ail", "#2b6cb0"), ("ele", "#c53030"), ("rud", "#805ad5"), ("thr", "#2f855a")):
+        x.plot(t, a[:, c[k]], color=col, lw=1.0, label=k)
+    x.set_ylabel("kumanda")
+    x.set_xlabel("zaman [s]")
+    x.set_title("Otopilotun kumandalari (aileron, elevator, rudder: -1..1; gaz 0..1)")
+
+    for x in ax:
+        x.grid(alpha=0.3)
+        x.legend(loc="best", fontsize=9)
+        if eng.any():
+            x.axvline(t[np.argmax(eng)], color="k", lw=0.8, ls=":")
+    fig.suptitle(f"SIL ucusu — otopilot C kodu FlightGear'daki ucagi ucuruyor (PC'de), seed {seed}")
+    fig.tight_layout()
+    fig.savefig(png_path, dpi=100)
+
+
+if __name__ == "__main__":
+    main()

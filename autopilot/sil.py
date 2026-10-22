@@ -69,24 +69,39 @@ class Estimate(ctypes.Structure):
 class Output(ctypes.Structure):
     _fields_ = [("aileron", ctypes.c_float), ("elevator", ctypes.c_float),
                 ("rudder", ctypes.c_float), ("throttle", ctypes.c_float),
+                ("roll_cmd", ctypes.c_float), ("pitch_cmd", ctypes.c_float),
                 ("est", Estimate)]
 
 
+class Targets(ctypes.Structure):
+    _fields_ = [("alt", ctypes.c_float), ("heading", ctypes.c_float), ("airspeed", ctypes.c_float),
+                ("engaged", ctypes.c_uint32)]
+
+
+# autopilot.h'deki ap_config ile AYNI SIRA; hepsi float.
+CONFIG_FIELDS = [
+    "kp_acc", "ki_acc", "kp_mag", "declination", "min_airspeed_comp",
+    "acc_trust_band", "align_time", "kp_align", "alt_omega", "airspeed_tau",
+    "p_kp", "p_ki", "q_kp", "q_ki", "r_kp",
+    "roll_kp", "pitch_kp", "p_max", "q_max",
+    "hdg_kp", "roll_max", "alt_kp", "alt_ki", "alt_kv", "pitch_min", "pitch_max",
+    "spd_kp", "spd_ki", "thr_trim",
+]
+
+
 class Config(ctypes.Structure):
-    _fields_ = [("kp_acc", ctypes.c_float), ("ki_acc", ctypes.c_float), ("kp_mag", ctypes.c_float),
-                ("declination", ctypes.c_float), ("min_airspeed_comp", ctypes.c_float),
-                ("acc_trust_band", ctypes.c_float), ("align_time", ctypes.c_float), ("kp_align", ctypes.c_float),
-                ("alt_omega", ctypes.c_float), ("airspeed_tau", ctypes.c_float)]
+    _fields_ = [(n, ctypes.c_float) for n in CONFIG_FIELDS]
 
 
 _lib = ctypes.CDLL(build())
-for name, cls in (("sensors", Sensors), ("output", Output), ("config", Config)):
+for name, cls in (("sensors", Sensors), ("output", Output), ("config", Config), ("targets", Targets)):
     fn = getattr(_lib, f"ap_sizeof_{name}")
     fn.restype = ctypes.c_uint32
     assert fn() == ctypes.sizeof(cls), f"{name}: C {fn()} B, Python {ctypes.sizeof(cls)} B — autopilot.h ile sil.py uyusmuyor"
 
 _lib.ap_default_config.argtypes = [ctypes.POINTER(Config)]
 _lib.ap_init.argtypes = [ctypes.POINTER(Config)]
+_lib.ap_set_targets.argtypes = [ctypes.POINTER(Targets)]
 _lib.ap_step.argtypes = [ctypes.POINTER(Sensors), ctypes.c_float, ctypes.POINTER(Output)]
 
 
@@ -104,6 +119,11 @@ class Autopilot:
         self.cfg = cfg or default_config()
         _lib.ap_init(ctypes.byref(self.cfg))
         self.out = Output()
+
+    def set_targets(self, alt, heading, airspeed, engaged=True):
+        """alt: basınç irtifası [m], heading [rad], airspeed [m/s]."""
+        self.targets = Targets(alt=alt, heading=heading, airspeed=airspeed, engaged=1 if engaged else 0)
+        _lib.ap_set_targets(ctypes.byref(self.targets))
 
     def step(self, s: Sensors, dt: float) -> Output:
         _lib.ap_step(ctypes.byref(s), dt, ctypes.byref(self.out))

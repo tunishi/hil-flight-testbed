@@ -1,0 +1,38 @@
+/*
+ * Kaskad kontrol / successive loop closure (DESIGN.md Karar 12).
+ *
+ *   dış  (10 Hz): irtifa  -> pitch komutu     (PI + dikey hız sönümü)
+ *                 heading -> roll komutu      (P, ±roll_max)
+ *                 hız     -> gaz              (PI + trim)
+ *   orta (50 Hz): roll/pitch hatası -> istenen açısal hız p, q
+ *                 koordineli dönüş için r ve q ileri beslemesi
+ *   iç  (100 Hz): açısal hız hatası -> aileron, elevator, rudder (PI)
+ *
+ * Sezgi: her halka bir içtekinden yavaş olmalı (yaklaşık 3-5 kat). İç halka
+ * "şu hızla dön" der ve bunu hızlıca yapar; orta halka "şu açıya git" der ve
+ * içtekini kullanır; dış halka "şu irtifaya çık" der ve ortadakini kullanır.
+ * Böylece her halka ayrı ayrı, içten dışa ayarlanabilir.
+ *
+ * İşaretler FlightGear'ınkiyle aynı (canlı kayıttan doğrulandı):
+ *   aileron + -> p + (sağa yatış), elevator + -> q - (burun aşağı),
+ *   rudder + -> r + (burun sağa).
+ */
+#ifndef CASCADE_H
+#define CASCADE_H
+
+#include "autopilot.h"
+#include "pid.h"
+
+typedef struct {
+    pid_ctrl p, q, r;           /* iç */
+    pid_ctrl alt, spd;          /* dış (alt'ın D'si ayrıca vz ile) */
+    float roll_cmd, pitch_cmd, throttle;
+    float p_cmd, q_cmd, r_cmd;
+    uint32_t tick;
+} cascade_state;
+
+void cascade_init(cascade_state *s, const ap_config *cfg);
+void cascade_step(cascade_state *s, const ap_config *cfg, const ap_targets *tg,
+                  const ap_estimate *est, const float rates[3], float dt, ap_output *out);
+
+#endif

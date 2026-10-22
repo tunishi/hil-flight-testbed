@@ -51,9 +51,18 @@ typedef struct {
     float airspeed;             /* gösterge hava hızı [m/s] */
 } ap_estimate;
 
+/* Pilotun (köprünün) istediği: dış halkanın referansları. */
 typedef struct {
-    float aileron, elevator, rudder;   /* -1..1 */
+    float alt;              /* basınç irtifası [m] */
+    float heading;          /* [rad] */
+    float airspeed;         /* [m/s] */
+    uint32_t engaged;       /* 0: kontrol kapalı, yüzeyler nötr, integraller sıfır */
+} ap_targets;
+
+typedef struct {
+    float aileron, elevator, rudder;   /* -1..1, FlightGear işaretleri */
     float throttle;                    /* 0..1 */
+    float roll_cmd, pitch_cmd;         /* dış halkanın ürettiği açı komutları [rad] (kayıt için) */
     ap_estimate est;
 } ap_output;
 
@@ -72,14 +81,32 @@ typedef struct {
     float alt_omega;        /* baro düzeltme bant genişliği [rad/s] */
     /* hava hızı */
     float airspeed_tau;     /* alçak geçiren zaman sabiti [s] */
+
+    /* kontrol — iç halka (100 Hz): açısal hız hatası [rad/s] -> yüzey [-1..1] */
+    float p_kp, p_ki;
+    float q_kp, q_ki;
+    float r_kp;
+    /* orta halka (50 Hz): açı hatası [rad] -> açısal hız komutu [rad/s] */
+    float roll_kp, pitch_kp;
+    float p_max, q_max;     /* [rad/s] */
+    /* dış halka (10 Hz) */
+    float hdg_kp;           /* heading hatası [rad] -> roll komutu [rad] */
+    float roll_max;         /* [rad] */
+    float alt_kp, alt_ki;   /* irtifa hatası [m] -> pitch komutu [rad] */
+    float alt_kv;           /* dikey hız sönümü [rad/(m/s)] */
+    float pitch_min, pitch_max;  /* [rad] */
+    float spd_kp, spd_ki;   /* hız hatası [m/s] -> gaz */
+    float thr_trim;         /* düz uçuş için yaklaşık gaz */
 } ap_config;
 
 AP_API void ap_default_config(ap_config *cfg);
 AP_API void ap_init(const ap_config *cfg);
+AP_API void ap_set_targets(const ap_targets *tg);
 AP_API void ap_step(const ap_sensors *in, float dt, ap_output *out);
 
 AP_API uint32_t ap_sizeof_sensors(void);
 AP_API uint32_t ap_sizeof_output(void);
 AP_API uint32_t ap_sizeof_config(void);
+AP_API uint32_t ap_sizeof_targets(void);
 
 #endif
