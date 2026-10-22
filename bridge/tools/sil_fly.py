@@ -73,9 +73,19 @@ def start_engine():
     engine_start.read_all(s, wait=1.0)
     engine_start.wait_until_ready(s)
     if engine_start.is_running(s):
-        print("  motor zaten calisiyor (c172p autostart)")
+        print("  motor zaten calisiyor")
         s.close()
         return True
+    # c172p'nin kendi otomatik marşı (Nasal/c172p.nas autostart): pil, sigorta,
+    # mixture ve marşı uçağın kendi mantığıyla ayarlar; havada pervane durmuşken
+    # elle ayarlanan SETUP yolu çalışmadı (2026-10-23).
+    engine_start.cmd(s, "run nasal script=c172p.autostart()")
+    for _ in range(20):
+        time.sleep(1)
+        if engine_start.is_running(s):
+            print("  motor calisiyor (c172p autostart)")
+            s.close()
+            return True
     for path, value in engine_start.SETUP:
         engine_start.cmd(s, f"set {path} {value}")
     time.sleep(1)

@@ -8,8 +8,8 @@ REM  hil_sensor_out.xml FG_ROOT\Protocol\ altinda olmali:
 REM    %USERPROFILE%\FlightGear\Downloads\fgdata_2024_1\Protocol\
 REM  (repo'daki flightgear\hil_sensor_out.xml degisirse oraya tekrar kopyala)
 REM
-REM  Motor: /fdm/jsbsim/running=1 ile c172p acilista kendi autostart'ini
-REM  calistirir (Nasal/c172p.nas reset_system). Yoksa ucak 5000 ft'ten suzulur.
+REM  Motor havada calismaz baslar; bridge/tools/sil_fly.py telnet uzerinden
+REM  c172p.autostart() cagirarak calistirir. Yoksa ucak 5000 ft'ten suzulur.
 REM  Telnet 5500 TCP'de, durum cikisi 5500 UDP'de; protokoller farkli,
 REM  cakismazlar.
 REM ============================================================
@@ -28,7 +28,6 @@ if not exist %FGFS_EXE% (
   --vc=95 ^
   --heading=90 ^
   --in-air ^
-  --prop:/fdm/jsbsim/running=1 ^
   --timeofday=noon ^
   --disable-ai-traffic ^
   --disable-real-weather-fetch ^
