@@ -43,6 +43,9 @@ void cascade_step(cascade_state *s, const ap_config *c, const ap_targets *tg,
         s->roll_cmd = clampf(c->hdg_kp * hdg_err, -c->roll_max, c->roll_max);
         /* Dikey hız sönümü ileri besleme olarak: tırmanırken pitch'i azaltır. */
         s->pitch_cmd = pid_step(&s->alt, tg->alt, est->alt, dt10, -c->alt_kv * est->vz);
+        if (est->airspeed < c->v_min)
+            s->pitch_cmd = clampf(s->pitch_cmd - c->vmin_k * (c->v_min - est->airspeed),
+                                  c->pitch_min, c->pitch_max);
         s->throttle = pid_step(&s->spd, tg->airspeed, est->airspeed, dt10, c->thr_trim);
     }
 

@@ -97,6 +97,11 @@ typedef struct {
     float pitch_min, pitch_max;  /* [rad] */
     float spd_kp, spd_ki;   /* hız hatası [m/s] -> gaz */
     float thr_trim;         /* düz uçuş için yaklaşık gaz */
+    /* stall koruması: hız v_min'in altına inerse pitch komutu düşürülür —
+       irtifadan vazgeçip hızı kurtarmak. Motorsuz/gazsız durumda irtifa
+       tutmaya çalışan otopilot aksi hâlde uçağı stall'a sokar (ilk SIL uçuşu). */
+    float v_min;            /* [m/s] */
+    float vmin_k;           /* hız açığı başına pitch indirimi [rad/(m/s)] */
 } ap_config;
 
 AP_API void ap_default_config(ap_config *cfg);

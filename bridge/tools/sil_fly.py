@@ -50,6 +50,10 @@ from bridge.transform.kinematics import isa_altitude  # noqa: E402
 
 DATA_DIR = os.path.join(REPO, "data", "sil")
 PERIOD_S = 1.0 / TICK_HZ
+# FlightGear bu kadar süre yeni durum yollamazsa "dünya durdu" sayılır
+# (DESIGN.md "FlightGear donmaları"; en uzunu 3,7 s ölçüldü). Normalde durumlar
+# ~12 ms arayla gelir.
+STALE_S = 0.05
 
 # Zincir kaydıyla aynı sütunlar (replay ve yakın grafik araçları aynen çalışsın),
 # sonuna otopilotun kestirimi, komutları ve hedefleri.
@@ -68,6 +72,10 @@ def start_engine():
     s = engine_start.connect()
     engine_start.read_all(s, wait=1.0)
     engine_start.wait_until_ready(s)
+    if engine_start.is_running(s):
+        print("  motor zaten calisiyor (c172p autostart)")
+        s.close()
+        return True
     for path, value in engine_start.SETUP:
         engine_start.cmd(s, f"set {path} {value}")
     time.sleep(1)
@@ -96,6 +104,7 @@ def main():
     telem = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     rows = []
     skipped = 0
+    stale_ticks = 0
     engaged = False
     tgt = [0.0, 0.0, args.hiz]
     alt_step_done = hdg_step_done = False
@@ -109,6 +118,7 @@ def main():
         next_t = t0 + PERIOD_S
         tick = 0
         ctl = (0.0, 0.0, 0.0, 0.0)
+        last_new = time.perf_counter()
         while args.sure <= 0 or tick * PERIOD_S < args.sure:
             now = time.perf_counter()
             if now > next_t:
@@ -121,6 +131,18 @@ def main():
             new = fg.latest()
             if new is not None:
                 st = new
+                last_new = now
+            elif now - last_new > STALE_S:
+                # FG donmuş: sensör ilerlemez, otopilot adım atmaz (bayat veriyle
+                # integralleri şişmesin), son kumanda korunur. Tik sayılır.
+                while time.perf_counter() < next_t:
+                    pass
+                next_t += PERIOD_S
+                if engaged:
+                    fg.send_controls(*ctl)
+                stale_ticks += 1
+                tick += 1
+                continue
             tr = truth_from_fg(st)
             m = suite.step(tr, tick)
             out = ap.step(sensors_from_icd(m), PERIOD_S)
@@ -181,21 +203,23 @@ def main():
         fg.close()
 
     if rows:
-        report(rows, args, skipped)
+        report(rows, args, skipped, stale_ticks)
 
 
-def report(rows, args, skipped):
+def report(rows, args, skipped, stale_ticks):
     os.makedirs(DATA_DIR, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     base = os.path.join(DATA_DIR, f"sil_seed{args.seed}_{stamp}")
     with open(base + ".csv", "w", newline="") as f:
         f.write(f"# seed={args.seed} tick_hz={TICK_HZ} mod=sil hiz={args.hiz} "
-                f"irtifa_adim={args.irtifa_adim} heading_adim={args.heading_adim} params=bridge/sensors/params.yaml\n")
+                f"irtifa_adim={args.irtifa_adim} heading_adim={args.heading_adim} fg_donma_tik={stale_ticks} "
+                f"params=bridge/sensors/params.yaml\n")
         w = csv.writer(f)
         w.writerow(COLS)
         w.writerows(rows)
     a = np.array(rows, dtype=float)
-    print(f"\n{len(a)} tik, atlanan {skipped}")
+    print(f"\n{len(a)} tik, atlanan {skipped}, FlightGear donmasinda beklenen {stale_ticks} tik "
+          f"({stale_ticks * PERIOD_S:.1f} s)")
     plot(a, args.seed, base + ".png")
     print(f"kayit: {os.path.relpath(base, REPO)}.csv / .png")
 

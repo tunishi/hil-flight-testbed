@@ -85,7 +85,7 @@ CONFIG_FIELDS = [
     "p_kp", "p_ki", "q_kp", "q_ki", "r_kp",
     "roll_kp", "pitch_kp", "p_max", "q_max",
     "hdg_kp", "roll_max", "alt_kp", "alt_ki", "alt_kv", "pitch_min", "pitch_max",
-    "spd_kp", "spd_ki", "thr_trim",
+    "spd_kp", "spd_ki", "thr_trim", "v_min", "vmin_k",
 ]
 
 

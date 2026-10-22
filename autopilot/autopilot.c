@@ -52,6 +52,8 @@ void ap_default_config(ap_config *cfg)
     cfg->spd_kp = 0.05f;
     cfg->spd_ki = 0.01f;
     cfg->thr_trim = 0.65f;
+    cfg->v_min = 30.0f;     /* c172p temiz stall ~25 m/s (48 kt) */
+    cfg->vmin_k = 0.03f;
 }
 
 void ap_init(const ap_config *cfg)
