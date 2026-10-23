@@ -147,8 +147,13 @@ static void attitude_step(cf_state *s, const ap_config *cfg, const ap_sensors *i
             float e[3];
             cross(m, wb, e);
             /* Yalnız düşey eksen etrafındaki bileşen: manyetometre roll/pitch'i
-             * bozmasın, yalnız heading'i düzeltsin. */
-            float k = dot(e, v);
+             * bozmasın, yalnız heading'i düzeltsin.
+             * Ölçek: m ve wb birim vektör, aralarındaki fark yalnız yatay
+             * kısmın Δψ kadar dönmesi; çarpımın düşey bileşeni bh² sin(Δψ).
+             * Bu enlemde alan dik (bh ≈ 0,53, bh² ≈ 0,28): bölmezsek kp_mag
+             * yazılanın ~%28'i olur — heading hatası 10 s yerine ~36 s'de
+             * kapanıyordu (2026-10-23, SIL/HIL dönüşten sonraki yavaş ayrılma). */
+            float k = bh > 0.1f ? dot(e, v) / (bh * bh) : 0.0f;
             e_mag[0] = k * v[0]; e_mag[1] = k * v[1]; e_mag[2] = k * v[2];
         }
     }
@@ -156,7 +161,7 @@ static void attitude_step(cf_state *s, const ap_config *cfg, const ap_sensors *i
     float omega[3];
     for (int i = 0; i < 3; i++) {
         if (!aligning)   /* hizalama hatası bias diye öğrenilmesin */
-            s->integral[i] += cfg->ki_acc * (e_acc[i] + e_mag[i]) * dt;
+            s->integral[i] += (cfg->ki_acc * e_acc[i] + cfg->ki_mag * e_mag[i]) * dt;
         omega[i] = w[i] + s->integral[i] + kp_acc * e_acc[i] + kp_mag * e_mag[i];
     }
 

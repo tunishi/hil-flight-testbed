@@ -109,7 +109,7 @@ def main():
 
     f = run(a, c, default_config())
     cfg0 = default_config()
-    cfg0.kp_acc = cfg0.ki_acc = cfg0.kp_mag = 0.0
+    cfg0.kp_acc = cfg0.ki_acc = cfg0.kp_mag = cfg0.ki_mag = 0.0
     g = run(a, c, cfg0)
 
     err_f = attitude_error_deg(true_eul, f[:, :3])

@@ -80,7 +80,7 @@ class Targets(ctypes.Structure):
 
 # autopilot.h'deki ap_config ile AYNI SIRA; hepsi float.
 CONFIG_FIELDS = [
-    "kp_acc", "ki_acc", "kp_mag", "declination", "min_airspeed_comp",
+    "kp_acc", "ki_acc", "kp_mag", "ki_mag", "declination", "min_airspeed_comp",
     "acc_trust_band", "align_time", "kp_align", "alt_omega", "airspeed_tau",
     "p_kp", "p_ki", "q_kp", "q_ki", "r_kp",
     "roll_kp", "pitch_kp", "p_max", "q_max",

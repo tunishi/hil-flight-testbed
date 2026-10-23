@@ -71,6 +71,9 @@ typedef struct {
     float kp_acc;           /* ivmeölçer düzeltme kazancı [1/s] */
     float ki_acc;           /* bias öğrenme kazancı [1/s^2] */
     float kp_mag;           /* manyetometre (yalnız yaw) düzeltme kazancı [1/s] */
+    float ki_mag;           /* manyetometreden bias öğrenme kazancı [1/s^2] — ayrı ve küçük:
+                               mag hatası heading'e bağlıdır, dönüşte değişen kısmı
+                               jiroskop bias'ı diye öğrenilmesin */
     float declination;      /* manyetik sapma [rad], doğu + */
     float min_airspeed_comp;/* bu hızın altında merkezcil düzeltme yapılmaz [m/s] */
     float acc_trust_band;   /* telafi sonrası |f| 1 g'den bu kadar (g cinsinden) saparsa

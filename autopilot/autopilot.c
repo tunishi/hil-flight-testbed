@@ -21,7 +21,14 @@ void ap_default_config(ap_config *cfg)
 {
     cfg->kp_acc = 0.1f;      /* gerçek uçuş kayıtlarında taranarak seçildi (analysis/estimator_replay.py) */
     cfg->ki_acc = 0.005f;
-    cfg->kp_mag = 0.1f;
+    /* Manyetometre: bilerek zayıf. Kalibrasyon artığı heading'e bağlı ~5°
+     * hata verir ve dik alanda tilt hatası heading'e ~1,6 katı yansır;
+     * sıkı bağlanan filtre bu hatayı sadakatle izler. 7 kayıtta tarandı
+     * (analysis/ki_mag_sweep.py): kp 0,03 / ki 0,001 en iyi bölge. cf.c'deki
+     * bh² ölçek düzeltmesinden önce yazılan 0,1 / 0,005 fiilen 0,028 / 0,0014
+     * olarak çalışıyordu. */
+    cfg->kp_mag = 0.03f;
+    cfg->ki_mag = 0.001f;
     cfg->declination = 0.0449f;     /* LFMD civarı ~2,6° doğu = atan(1,1/24,5) (bridge/transform MAG_NED_UT) */
     cfg->min_airspeed_comp = 10.0f;
     cfg->acc_trust_band = 0.2f;
