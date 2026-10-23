@@ -23,7 +23,7 @@ void cascade_init(cascade_state *s, const ap_config *c)
      * kurup çıkışı eksiyle yollarız. */
     pid_init(&s->q, c->q_kp, c->q_ki, 0.0f, -1.0f, 1.0f);
     pid_init(&s->r, c->r_kp, 0.0f, 0.0f, -1.0f, 1.0f);
-    pid_init(&s->alt, c->alt_kp, c->alt_ki, 0.0f, c->pitch_min, c->pitch_max);
+    pid_init(&s->vz, c->vz_kp, c->vz_ki, 0.0f, c->pitch_min, c->pitch_max);
     pid_init(&s->spd, c->spd_kp, c->spd_ki, 0.0f, 0.0f, 1.0f);
     s->roll_cmd = s->pitch_cmd = 0.0f;
     s->throttle = c->thr_trim;
@@ -41,11 +41,13 @@ void cascade_step(cascade_state *s, const ap_config *c, const ap_targets *tg,
         float dt10 = 10.0f * dt;
         float hdg_err = wrap_pi(tg->heading - est->yaw);
         s->roll_cmd = clampf(c->hdg_kp * hdg_err, -c->roll_max, c->roll_max);
-        /* Dikey hız sönümü ileri besleme olarak: tırmanırken pitch'i azaltır. */
-        s->pitch_cmd = pid_step(&s->alt, tg->alt, est->alt, dt10, -c->alt_kv * est->vz);
+        float vz_cmd = clampf(c->alt_kp * (tg->alt - est->alt), -c->vz_max, c->vz_max);
+        /* Stall koruması dikey hız komutundan düşer, pitch'ten değil: pitch'e
+         * eklenseydi vz integrali karşı koyup şişerdi. Sınırın dışına
+         * çıkabilir — hızı kurtarmak irtifadan önce gelir. */
         if (est->airspeed < c->v_min)
-            s->pitch_cmd = clampf(s->pitch_cmd - c->vmin_k * (c->v_min - est->airspeed),
-                                  c->pitch_min, c->pitch_max);
+            vz_cmd -= c->vmin_k * (c->v_min - est->airspeed);
+        s->pitch_cmd = pid_step(&s->vz, vz_cmd, est->vz, dt10, 0.0f);
         s->throttle = pid_step(&s->spd, tg->airspeed, est->airspeed, dt10, c->thr_trim);
     }
 

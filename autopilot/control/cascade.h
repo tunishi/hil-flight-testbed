@@ -1,7 +1,8 @@
 /*
  * Kaskad kontrol / successive loop closure (DESIGN.md Karar 12).
  *
- *   dış  (10 Hz): irtifa  -> pitch komutu     (PI + dikey hız sönümü)
+ *   dış  (10 Hz): irtifa  -> dikey hız komutu (P, ±vz_max)
+ *                 dikey hız -> pitch komutu   (PI)
  *                 heading -> roll komutu      (P, ±roll_max)
  *                 hız     -> gaz              (PI + trim)
  *   orta (50 Hz): roll/pitch hatası -> istenen açısal hız p, q
@@ -12,6 +13,13 @@
  * "şu hızla dön" der ve bunu hızlıca yapar; orta halka "şu açıya git" der ve
  * içtekini kullanır; dış halka "şu irtifaya çık" der ve ortadakini kullanır.
  * Böylece her halka ayrı ayrı, içten dışa ayarlanabilir.
+ *
+ * İrtifa neden doğrudan pitch'e bağlanmıyor: ilk SIL uçuşunda irtifa PI'ı
+ * +50 m adımda %30 aştı. Tırmanış boyunca hata büyük kaldığı için integral
+ * şişti (windup) ve hedefe varıldığında hâlâ ~6° burun yukarı tutuyordu.
+ * Integrali dikey hız hatasına koyunca tırmanışta hata küçük kalır, integral
+ * yalnız düz uçuş trimini öğrenir; vz_max da tırmanışı motorun
+ * karşılayabileceği hızla sınırlar.
  *
  * İşaretler FlightGear'ınkiyle aynı (canlı kayıttan doğrulandı):
  *   aileron + -> p + (sağa yatış), elevator + -> q - (burun aşağı),
@@ -25,7 +33,7 @@
 
 typedef struct {
     pid_ctrl p, q, r;           /* iç */
-    pid_ctrl alt, spd;          /* dış (alt'ın D'si ayrıca vz ile) */
+    pid_ctrl vz, spd;           /* dış */
     float roll_cmd, pitch_cmd, throttle;
     float p_cmd, q_cmd, r_cmd;
     uint32_t tick;

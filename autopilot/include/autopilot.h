@@ -92,16 +92,17 @@ typedef struct {
     /* dış halka (10 Hz) */
     float hdg_kp;           /* heading hatası [rad] -> roll komutu [rad] */
     float roll_max;         /* [rad] */
-    float alt_kp, alt_ki;   /* irtifa hatası [m] -> pitch komutu [rad] */
-    float alt_kv;           /* dikey hız sönümü [rad/(m/s)] */
+    float alt_kp;           /* irtifa hatası [m] -> dikey hız komutu [m/s] */
+    float vz_max;           /* dikey hız komutu sınırı [m/s] */
+    float vz_kp, vz_ki;     /* dikey hız hatası [m/s] -> pitch komutu [rad] */
     float pitch_min, pitch_max;  /* [rad] */
     float spd_kp, spd_ki;   /* hız hatası [m/s] -> gaz */
     float thr_trim;         /* düz uçuş için yaklaşık gaz */
-    /* stall koruması: hız v_min'in altına inerse pitch komutu düşürülür —
+    /* stall koruması: hız v_min'in altına inerse dikey hız komutu düşürülür —
        irtifadan vazgeçip hızı kurtarmak. Motorsuz/gazsız durumda irtifa
        tutmaya çalışan otopilot aksi hâlde uçağı stall'a sokar (ilk SIL uçuşu). */
     float v_min;            /* [m/s] */
-    float vmin_k;           /* hız açığı başına pitch indirimi [rad/(m/s)] */
+    float vmin_k;           /* hız açığı başına dikey hız indirimi [(m/s)/(m/s)] */
 } ap_config;
 
 AP_API void ap_default_config(ap_config *cfg);

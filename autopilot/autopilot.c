@@ -44,16 +44,22 @@ void ap_default_config(ap_config *cfg)
     cfg->q_max = 15.0f * DEG;
     cfg->hdg_kp = 1.0f;
     cfg->roll_max = 25.0f * DEG;
-    cfg->alt_kp = 0.004f;
-    cfg->alt_ki = 0.0004f;
-    cfg->alt_kv = 0.015f;
+    /* İrtifa -> dikey hız -> pitch. 45 m/s'de 1° yol açısı ~0,8 m/s dikey
+     * hız eder; vz_kp = 0,02 rad/(m/s) bu ölçekte ~1 döngü kazancı verir.
+     * alt_kp = 0,15 1/s: hata ~6,7 s zaman sabitiyle kapanır, vz halkasından
+     * (~2 s) yeterince yavaş. vz_max: c172p 45 m/s'de tam gazla ~3 m/s
+     * tırmanabiliyor; üstü hızı yer (ilk SIL uçuşunda 5,8 m/s -> 38,7 m/s). */
+    cfg->alt_kp = 0.15f;
+    cfg->vz_max = 2.5f;
+    cfg->vz_kp = 0.02f;
+    cfg->vz_ki = 0.008f;
     cfg->pitch_min = -8.0f * DEG;
     cfg->pitch_max = 12.0f * DEG;
     cfg->spd_kp = 0.05f;
     cfg->spd_ki = 0.01f;
     cfg->thr_trim = 0.65f;
     cfg->v_min = 30.0f;     /* c172p temiz stall ~25 m/s (48 kt) */
-    cfg->vmin_k = 0.03f;
+    cfg->vmin_k = 1.0f;
 }
 
 void ap_init(const ap_config *cfg)

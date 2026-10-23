@@ -84,7 +84,7 @@ CONFIG_FIELDS = [
     "acc_trust_band", "align_time", "kp_align", "alt_omega", "airspeed_tau",
     "p_kp", "p_ki", "q_kp", "q_ki", "r_kp",
     "roll_kp", "pitch_kp", "p_max", "q_max",
-    "hdg_kp", "roll_max", "alt_kp", "alt_ki", "alt_kv", "pitch_min", "pitch_max",
+    "hdg_kp", "roll_max", "alt_kp", "vz_max", "vz_kp", "vz_ki", "pitch_min", "pitch_max",
     "spd_kp", "spd_ki", "thr_trim", "v_min", "vmin_k",
 ]
 
