@@ -49,6 +49,7 @@ from autopilot.sil import Autopilot, default_config, sensors_from_icd  # noqa: E
 from bridge.fg_link import FgLink  # noqa: E402
 from bridge.sensors import TICK_HZ, SensorSuite  # noqa: E402
 from bridge.tools.chain_demo import COLS as CHAIN_COLS, MCU_HZ, RHO0, TELEM_ADDR, wait_fg  # noqa: E402
+from mavlink import MavPublisher  # noqa: E402
 from bridge.transform import G0, truth_from_fg  # noqa: E402
 from bridge.transform.kinematics import isa_altitude  # noqa: E402
 
@@ -176,6 +177,8 @@ def main():
     ap_.add_argument("--irtifa-adim", type=float, default=40.0, help="+50 m adiminin zamani [s], <0 kapali")
     ap_.add_argument("--heading-adim", type=float, default=100.0, help="+30 derece adiminin zamani [s], <0 kapali")
     ap_.add_argument("--motor-yok", action="store_true", help="motoru calistirma (zaten calisiyorsa)")
+    ap_.add_argument("--mavlink-yok", action="store_true",
+                     help="QGroundControl'e MAVLink yayinlama (varsayilan: UDP 14550'ye yayinlar)")
     args = ap_.parse_args()
 
     if not args.motor_yok:
@@ -190,6 +193,9 @@ def main():
     else:
         ap = Autopilot()
     telem = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    # QGC dinlemiyorsa UDP paketleri sessizce kaybolur; zararı yok.
+    mav = None if args.mavlink_yok else MavPublisher()
+    mav_us = []
     rows = []
     skipped = 0
     stale_ticks = 0
@@ -286,6 +292,12 @@ def main():
                          m.imu_t_us, m.mag_t_us, m.baro_t_us, m.pitot_t_us, m.gps_t_us, m.valid,
                          *est[:9], *ctl, *est[9:], *tgt, int(engaged)])
 
+            if mav is not None:
+                t_mav = time.perf_counter()
+                rates = None if e is None else [m.gyro[i] - e.gyro_bias[i] for i in range(3)]
+                mav.update(tick, e, rates, m, ctl[3], engaged)
+                mav_us.append((time.perf_counter() - t_mav) * 1e6)
+
             if tick % 2 == 0:
                 telem.sendto(json.dumps({
                     "t": t,
@@ -308,6 +320,11 @@ def main():
         # Bırakırken yüzeyleri nötrle, gazı koru: uçak düz süzülsün.
         fg.send_controls(0.0, 0.0, 0.0, ctl[3])
         fg.close()
+        if mav is not None:
+            mav.close()
+            if mav_us:
+                u = np.array(mav_us)
+                print(f"MAVLink yayini (tik basina): medyan {np.median(u):.0f} / max {u.max():.0f} us")
         if args.hil:
             ap.close()
 
