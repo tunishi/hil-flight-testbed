@@ -1,24 +1,33 @@
 /*
- * HIL firmware — şimdilik ICD loopback modu.
+ * HIL firmware — otopilot kartta koşar (varsayılan) ya da ICD loopback modu
+ * (platformio.ini: env:blackpill_f411ce_loopback, -DICD_LOOPBACK).
  *
  * Kart USB-C üzerinden sanal seri port olarak görünür. Köprüden gelen bayt
- * akışını ICD çerçevesi olarak çözer (icd/c/icd_frame.c); her geçerli sensör
- * paketine bir aktüatör paketiyle cevap verir. Otopilot henüz yok: aktüatör
- * alanları sensör alanlarından PC'nin de hesaplayabileceği basit toplamlarla
- * üretilir (loopback_fill). PC tarafı (firmware/tools/icd_loopback.py) bu
- * toplamları kendisi de hesaplayıp karşılaştırır; böylece struct'ın her
- * alanının iki tarafta aynı ofsette olduğu uçtan uca doğrulanır.
- * Otopilot geldiğinde loopback_fill'in yerini autopilot_step() alacak.
+ * akışını ICD çerçevesi olarak çözer (icd/c/icd_frame.c).
+ *
+ * Otopilot modu: PC'deki SIL ile AYNI C çekirdeği (autopilot/, Karar 5).
+ *   command çerçevesi -> hedefler ve devreye alma (ap_set_targets), cevapsız
+ *   sensor çerçevesi  -> ap_step(); cevap olarak önce actuator, hemen ardından
+ *                        ayrı bir USB paketinde telemetry
+ * Aktüatör önce gider ki kumanda gecikmesi (ölçtüğümüz şey) telemetriyi
+ * beklemesin. dt sabit 10 ms: paket = tik, kart kendi saatinde koşmaz
+ * (Karar 6). Köprünün atladığı tikler kartın dt'sine girmez — SIL'de de öyle.
+ *
+ * Loopback modu: otopilot yerine aktüatör alanları sensör alanlarından PC'nin
+ * de hesaplayabileceği basit toplamlarla üretilir (loopback_fill). PC tarafı
+ * (firmware/tools/icd_loopback.py) aynısını hesaplayıp karşılaştırır; struct'ın
+ * her alanının iki tarafta aynı ofsette olduğu uçtan uca doğrulanır.
  *
  * Zamanlama (DWT çevrim sayacı, 1 çevrim = 1/96 MHz):
  *   period_cyc  : bu sensör çerçevesiyle bir öncekinin tamamlanması arası
- *   compute_cyc : çerçevenin tamamlanmasından cevabın hazırlanmasına kadar
+ *   compute_cyc : çerçevenin tamamlanmasından aktüatör cevabının hazırlanmasına
+ *                 kadar (otopilot modunda ap_step dahil — WCET'in ham verisi)
  * "Tamamlanma anı" = çerçevenin son baytını taşıyan USB paketinin kesmede
  * damgalandığı an. HIL'de kart pakete senkron çalışır (paket = tick, Karar 6).
  *
  * Saat: HSE 25 MHz -> PLL -> SYSCLK 96 MHz, USB 48 MHz.
  * LED (PC13): 1 Hz heartbeat. Hızlı yanıp sönme = saat kurulamadı.
- * PB0: sensör çerçevesi tamamlanınca HIGH, cevap USB'ye verilince LOW.
+ * PB0: sensör çerçevesi tamamlanınca HIGH, aktüatör cevabı USB'ye verilince LOW.
  */
 #include <string.h>
 
@@ -26,9 +35,13 @@
 #include "usb_cdc.h"
 #include "icd_frame.h"
 #include "profile.h"
+#ifndef ICD_LOOPBACK
+#include "autopilot.h"
+#endif
 
 #define TIMING_PORT GPIOB
 #define TIMING_PIN  GPIO_PIN_0
+#define AP_DT       0.01f /* paket = tik, 100 Hz */
 
 static void SystemClock_Config(void);
 static void GPIO_Init(void);
@@ -38,12 +51,18 @@ void Error_Handler(void);
 static icd_parser_t parser;
 volatile uint32_t g_prof[10];
 
-/* Otopilotun yerini tutan geçici fonksiyon. Toplama sırası PC tarafındaki
- * kontrolle aynı olmalı (float toplama sıraya duyarlıdır). Çarpma yok ki
- * derleyici FMA'ya çevirip PC ile bit düzeyinde farklı sonuç üretmesin. */
+/* Gönderim kuyruğu: bir sensör paketine en fazla iki cevap çerçevesi
+ * (aktüatör, telemetri). usb_cdc_try_write tek USB paketi yollar. */
+static uint8_t txq[2][ICD_MAX_FRAME];
+static uint32_t txq_len[2];
+static uint32_t txq_n, txq_i;
+
+#ifdef ICD_LOOPBACK
+/* Toplama sırası PC tarafındaki kontrolle aynı olmalı (float toplama sıraya
+ * duyarlıdır). Çarpma yok ki derleyici FMA'ya çevirip PC ile bit düzeyinde
+ * farklı sonuç üretmesin. */
 static void loopback_fill(const icd_sensor_t *s, icd_actuator_t *a)
 {
-    a->seq = s->seq;
     a->aileron = s->gyro[0] + s->gyro[1] + s->gyro[2];
     a->elevator = s->accel[0] + s->accel[1] + s->accel[2];
     a->rudder = s->mag[0] + s->mag[1] + s->mag[2];
@@ -51,12 +70,84 @@ static void loopback_fill(const icd_sensor_t *s, icd_actuator_t *a)
                 + s->gps_vel_ned[0] + s->gps_vel_ned[1] + s->gps_vel_ned[2];
     a->status = s->valid;
 }
+#else
+static ap_config ap_cfg;
+static ap_targets targets;
+static uint32_t last_seq;
+static int have_seq;
+
+/* Açılışta ve her yeni koşuda: filtre, integraller, hedefler sıfırdan.
+ * Kapalı başlar; köprü devreye almayı command ile açıkça ister. */
+static void autopilot_reset(void)
+{
+    ap_init(&ap_cfg);
+    memset(&targets, 0, sizeof(targets));
+    ap_set_targets(&targets);
+}
+
+static void apply_command(const icd_command_t *c)
+{
+    targets.alt = c->alt;
+    targets.heading = c->heading;
+    targets.airspeed = c->airspeed;
+    targets.engaged = c->engaged ? 1U : 0U;
+    ap_set_targets(&targets);
+}
+
+static void autopilot_fill(const icd_sensor_t *s, icd_actuator_t *a, icd_telemetry_t *tm)
+{
+    ap_sensors in;
+    ap_output out;
+
+    /* Köprü her koşuda seq'i 0'dan başlatır. seq geriye gittiyse yeni koşu:
+     * kart yeniden başlatılmadan art arda uçuş yapılabilsin, önceki uçuşun
+     * tutumu ve integralleri yenisine taşınmasın. */
+    if (have_seq && s->seq < last_seq) {
+        autopilot_reset();
+    }
+    last_seq = s->seq;
+    have_seq = 1;
+
+    in.imu_t_us = s->imu_t_us;
+    in.mag_t_us = s->mag_t_us;
+    in.baro_t_us = s->baro_t_us;
+    in.pitot_t_us = s->pitot_t_us;
+    in.gps_t_us = s->gps_t_us;
+    for (int i = 0; i < 3; i++) {
+        in.gyro[i] = s->gyro[i];
+        in.accel[i] = s->accel[i];
+        in.mag[i] = s->mag[i];
+    }
+    in.baro_pa = s->baro_pa;
+    in.pitot_pa = s->pitot_pa;
+    in.valid = s->valid;
+
+    ap_step(&in, AP_DT, &out);
+
+    a->aileron = out.aileron;
+    a->elevator = out.elevator;
+    a->rudder = out.rudder;
+    a->throttle = out.throttle;
+    a->status = targets.engaged ? ICD_ACTUATOR_STATUS_ENGAGED : 0U;
+
+    tm->seq = s->seq;
+    tm->roll = out.est.roll;
+    tm->pitch = out.est.pitch;
+    tm->yaw = out.est.yaw;
+    tm->alt = out.est.alt;
+    tm->vz = out.est.vz;
+    tm->airspeed = out.est.airspeed;
+    for (int i = 0; i < 3; i++) {
+        tm->gyro_bias[i] = out.est.gyro_bias[i];
+    }
+    tm->roll_cmd = out.roll_cmd;
+    tm->pitch_cmd = out.pitch_cmd;
+}
+#endif
 
 int main(void)
 {
     uint8_t rx[64];
-    uint8_t tx_frame[ICD_MAX_FRAME];
-    uint32_t tx_len = 0;
     uint32_t last_blink = 0;
     uint32_t prev_done = 0;
     int have_prev = 0;
@@ -66,18 +157,30 @@ int main(void)
     GPIO_Init();
     DWT_Init();
     icd_parser_init(&parser);
+#ifndef ICD_LOOPBACK
+    ap_default_config(&ap_cfg);
+    autopilot_reset();
+#endif
     usb_cdc_init();
 
     while (1) {
-        /* Önceki cevap henüz USB'ye verilmediyse yeni bayt okumuyoruz; gelen
-         * baytlar halka tamponda bekler. Kilitli adımda bu durum olmaz. */
-        if (tx_len == 0U) {
+        /* Önceki cevaplar henüz USB'ye verilmediyse yeni bayt okumuyoruz;
+         * gelen baytlar halka tamponda bekler. */
+        if (txq_n == 0U) {
             uint32_t n = usb_cdc_read(rx, sizeof(rx));
             uint32_t t_read = DWT->CYCCNT;
             for (uint32_t i = 0; i < n; i++) {
                 if (!icd_parser_feed(&parser, rx[i])) {
                     continue;
                 }
+#ifndef ICD_LOOPBACK
+                if (parser.msg_id == ICD_MSG_COMMAND_ID && parser.len == ICD_MSG_COMMAND_SIZE) {
+                    icd_command_t c;
+                    memcpy(&c, parser.payload, sizeof(c));
+                    apply_command(&c);
+                    continue;
+                }
+#endif
                 if (parser.msg_id != ICD_MSG_SENSOR_ID || parser.len != ICD_MSG_SENSOR_SIZE) {
                     continue;
                 }
@@ -91,7 +194,13 @@ int main(void)
                 icd_actuator_t a;
                 memcpy(&s, parser.payload, sizeof(s)); /* hizalı kopya */
                 memset(&a, 0, sizeof(a));
+                a.seq = s.seq;
+#ifdef ICD_LOOPBACK
                 loopback_fill(&s, &a);
+#else
+                icd_telemetry_t tm;
+                autopilot_fill(&s, &a, &tm);
+#endif
                 uint32_t t_filled = DWT->CYCCNT;
 
                 /* İşaretsiz çıkarma sayaç taşmasını (her ~44,7 s) doğru halleder. */
@@ -101,8 +210,13 @@ int main(void)
                 a.rx_errors = (uint16_t)(parser.crc_errors + parser.len_errors);
                 a.compute_cyc = DWT->CYCCNT - done;
 
-                tx_len = icd_encode(ICD_MSG_ACTUATOR_ID, &a, sizeof(a),
-                                    tx_frame, sizeof(tx_frame));
+                txq_len[0] = icd_encode(ICD_MSG_ACTUATOR_ID, &a, sizeof(a), txq[0], sizeof(txq[0]));
+                txq_n = 1;
+#ifndef ICD_LOOPBACK
+                txq_len[1] = icd_encode(ICD_MSG_TELEMETRY_ID, &tm, sizeof(tm), txq[1], sizeof(txq[1]));
+                txq_n = 2;
+#endif
+                txq_i = 0;
                 g_prof[3] = t_read - done;
                 g_prof[4] = t_parsed - done;
                 g_prof[5] = t_filled - done;
@@ -111,12 +225,17 @@ int main(void)
                 g_prof[8] = g_prof[9] - irq_at_done;
                 /* Bir okumada birden fazla sensör çerçevesi varsa yalnız
                  * sonuncusu cevaplanır: köprü her cevabı bekler, bu durum
-                 * ancak bir aksaklıktan sonra oluşur. */
+                 * ancak bir aksaklıktan sonra oluşur. Öncekiler de ap_step'ten
+                 * geçmiştir (filtre onlarla ilerledi). */
             }
         }
-        if (tx_len > 0U && usb_cdc_try_write(tx_frame, tx_len)) {
-            tx_len = 0;
-            TIMING_PORT->BSRR = (uint32_t)TIMING_PIN << 16U;
+        if (txq_i < txq_n && usb_cdc_try_write(txq[txq_i], txq_len[txq_i])) {
+            if (txq_i == 0U) {
+                TIMING_PORT->BSRR = (uint32_t)TIMING_PIN << 16U;
+            }
+            if (++txq_i == txq_n) {
+                txq_n = txq_i = 0;
+            }
         }
 
         if (HAL_GetTick() - last_blink >= 500U) {

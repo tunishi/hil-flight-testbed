@@ -38,6 +38,9 @@ class McuLink:
         self.parser = icd.Parser()
         self.timeouts = 0
         self.late = 0
+        self._want = None
+        self._act = None
+        self._telem = None
 
     def close(self):
         self.ser.close()
@@ -54,19 +57,41 @@ class McuLink:
     def send_raw(self, frame: bytes):
         self.ser.write(frame)
 
+    def _poll(self):
+        """Gelen baytları çözer. Bir okumada aktüatör ve telemetri birlikte
+        gelebilir (kart telemetriyi aktüatörün hemen ardından yollar); ikisi de
+        saklanır, hiçbiri atılmaz."""
+        n = self.ser.in_waiting
+        data = self.ser.read(n if n else 1)  # timeout=0: bloklamaz
+        for m in self.parser.feed_messages(data):
+            if isinstance(m, icd.Actuator):
+                if m.seq == self._want:
+                    self._act = m
+                else:
+                    self.late += 1  # önceki bir tikin geç gelen cevabı
+            elif isinstance(m, icd.Telemetry):
+                self._telem = m
+
     def wait_actuator(self, seq, deadline):
         """seq'e ait aktüatör paketini perf_counter zamanı `deadline`'a kadar bekler."""
+        self._want, self._act = seq, None
         while True:
-            n = self.ser.in_waiting
-            data = self.ser.read(n if n else 1)  # timeout=0: bloklamaz
-            for m in self.parser.feed_messages(data):
-                if isinstance(m, icd.Actuator):
-                    if m.seq == seq:
-                        return m
-                    self.late += 1  # önceki bir tikin geç gelen cevabı
+            self._poll()
+            if self._act is not None:
+                return self._act
             if time.perf_counter() >= deadline:
                 self.timeouts += 1
                 return None
+
+    def wait_telemetry(self, seq, deadline):
+        """Aktüatörün ardından gelen telemetriyi bekler (otopilot firmware'i).
+        Gelmezse None; kayıtta o tikin kestirimi boş kalır, kumandayı etkilemez."""
+        while True:
+            if self._telem is not None and self._telem.seq == seq:
+                return self._telem
+            if time.perf_counter() >= deadline:
+                return None
+            self._poll()
 
     def exchange(self, sensor, timeout_s):
         """Sensör paketini yollar, cevabını timeout_s içinde bekler. (cevap|None, gidiş-dönüş s)"""

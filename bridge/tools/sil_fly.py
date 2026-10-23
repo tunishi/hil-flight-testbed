@@ -5,8 +5,10 @@ Her 100 Hz tikte:
   FlightGear durumu -> transform -> sensör hata modelleri (tek seed)
   -> otopilot C çekirdeği (autopilot/sil.py, ctypes) -> kumandalar FlightGear'a
 
-Kartın yerinde aynı C kodunun DLL'i var (Karar 5). Kart yolu (HIL) aynı
-döngüyü ICD üzerinden kuracak.
+SIL: kartın yerinde aynı C kodunun DLL'i var (Karar 5).
+HIL (--hil): aynı C kodu STM32F411'de koşar; köprü sensör çerçevesini USB
+üzerinden yollar, kart aktüatör + telemetri (kestirim) ile cevaplar. Senaryo,
+kayıt ve grafik iki modda aynıdır; kayıt data/sil/ ya da data/hil/ altına.
 
 Akış:
   1. (isteğe bağlı) motor telnet ile çalıştırılır (flightgear/engine_start.py)
@@ -20,6 +22,7 @@ bekle (açılıştaki arazi yükleme donmaları, DESIGN.md "FlightGear donmalar�
 Kullanım:
   python bridge/tools/sil_fly.py                    # motoru çalıştırır, 160 s
   python bridge/tools/sil_fly.py --motor-yok --sure 60
+  python bridge/tools/sil_fly.py --hil              # otopilot kartta
 Bitirmek için pencerede q. Canlı grafik: python bridge/tools/live_view.py
 Çıktı: data/sil/ altına kayıt (CSV, seed başlıkta) + grafik.
 """
@@ -41,15 +44,19 @@ import numpy as np
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, REPO)
 
-from autopilot.sil import Autopilot, sensors_from_icd  # noqa: E402
+import icd  # noqa: E402
+from autopilot.sil import Autopilot, default_config, sensors_from_icd  # noqa: E402
 from bridge.fg_link import FgLink  # noqa: E402
 from bridge.sensors import TICK_HZ, SensorSuite  # noqa: E402
-from bridge.tools.chain_demo import COLS as CHAIN_COLS, RHO0, TELEM_ADDR, wait_fg  # noqa: E402
+from bridge.tools.chain_demo import COLS as CHAIN_COLS, MCU_HZ, RHO0, TELEM_ADDR, wait_fg  # noqa: E402
 from bridge.transform import G0, truth_from_fg  # noqa: E402
 from bridge.transform.kinematics import isa_altitude  # noqa: E402
 
-DATA_DIR = os.path.join(REPO, "data", "sil")
 PERIOD_S = 1.0 / TICK_HZ
+# HIL: aktüatörden sonra telemetrinin gelmesi için en fazla bu kadar beklenir.
+# Kart onu aktüatörün hemen ardından yollar (~0,1 ms); gelmezse kestirim o
+# tik için boş kalır, kumanda etkilenmez.
+TELEM_WAIT_S = 0.002
 # FlightGear bu kadar süre yeni durum yollamazsa "dünya durdu" sayılır
 # (DESIGN.md "FlightGear donmaları"; en uzunu 3,7 s ölçüldü). Normalde durumlar
 # ~12 ms arayla gelir.
@@ -95,8 +102,74 @@ def start_engine():
     return ok
 
 
+class HilAutopilot:
+    """Otopilotu kartta koşturur (HIL): sil.Autopilot ile aynı rol, ICD üzerinden.
+
+    Her tikte sensör çerçevesi yollanır, kart aktüatörle ve hemen ardından
+    telemetriyle (kestirim) cevaplar. Hedefler `command` çerçevesiyle, sensör
+    çerçevesinin önüne eklenerek gider: değiştiğinde ve her 10 tikte bir (biri
+    kaybolursa sonraki düzeltir).
+    """
+    CMD_EVERY = 10
+
+    def __init__(self, port=None):
+        from bridge.mcu_link import McuLink
+        self.link = McuLink(port)
+        self.cmd = icd.Command()
+        self.cmd_dirty = True
+        self.frame = b""
+        self.seq = 0
+        # kayıt sütunları: card_ok, rtt_ms, card_compute_us, card_rx_errors
+        self.ok, self.rtt_ms, self.comp_us, self.rx_err = -1, -1.0, -1.0, -1
+        self.card_engaged = False
+        self.rtts, self.comps = [], []
+
+    def set_targets(self, alt, heading, airspeed, engaged):
+        new = icd.Command(alt=alt, heading=heading, airspeed=airspeed, engaged=int(engaged))
+        if new != self.cmd:
+            self.cmd, self.cmd_dirty = new, True
+
+    def prepare(self, m, tick):
+        """Tikten ÖNCE: çerçeve hazırlanır, tik anında yalnız yazma yapılır."""
+        frame = icd.encode(m)
+        if self.cmd_dirty or tick % self.CMD_EVERY == 0:
+            frame = icd.encode(self.cmd) + frame
+            self.cmd_dirty = False
+        self.frame, self.seq = frame, m.seq
+
+    def exchange(self):
+        """Tik anında. (aktüatör|None, telemetri|None). Zaman aşımında çağıran
+        son geçerli kumandayı korur (Karar 6)."""
+        act, rtt = self.link.exchange_frame(self.frame, self.seq, PERIOD_S)
+        if act is None:
+            self.ok, self.rtt_ms, self.comp_us = 0, -1.0, -1.0
+            return None, None
+        self.ok = 1
+        self.rtt_ms = rtt * 1e3
+        self.comp_us = act.compute_cyc / MCU_HZ * 1e6
+        self.rx_err = act.rx_errors
+        self.card_engaged = bool(act.status & icd.ActuatorStatus.ENGAGED)
+        self.rtts.append(self.rtt_ms)
+        self.comps.append(self.comp_us)
+        tm = self.link.wait_telemetry(self.seq, time.perf_counter() + TELEM_WAIT_S)
+        return act, tm
+
+    def close(self):
+        self.link.close()
+
+
+def est_values(e, roll_cmd, pitch_cmd):
+    """Kayıt için kestirim + halka komutları; e sil.Autopilot çıktısı ya da
+    kartın telemetrisi olabilir, None ise boş (NaN)."""
+    if e is None:
+        return [math.nan] * 11
+    return [e.roll, e.pitch, e.yaw, e.alt, e.vz, e.airspeed, *e.gyro_bias, roll_cmd, pitch_cmd]
+
+
 def main():
     ap_ = argparse.ArgumentParser()
+    ap_.add_argument("--hil", action="store_true", help="otopilot kartta kossun (HIL); yoksa PC'de DLL (SIL)")
+    ap_.add_argument("--port", help="kartin seri portu (verilmezse VID/PID ile bulunur)")
     ap_.add_argument("--sure", type=float, default=160.0, help="ucus suresi [s], 0 = q'ya kadar")
     ap_.add_argument("--seed", type=int, default=42)
     ap_.add_argument("--hiz", type=float, default=45.0, help="hedef gosterge hava hizi [m/s]")
@@ -109,8 +182,13 @@ def main():
         start_engine()
 
     suite = SensorSuite(args.seed)
-    ap = Autopilot()
-    align_s = ap.cfg.align_time + 1.0
+    # Kart da aynı varsayılan ayarla açılır (firmware: ap_default_config).
+    align_s = default_config().align_time + 1.0
+    if args.hil:
+        ap = HilAutopilot(args.port)
+        print(f"kart: {ap.link.port} — otopilot KARTTA (HIL)")
+    else:
+        ap = Autopilot()
     telem = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     rows = []
     skipped = 0
@@ -155,40 +233,58 @@ def main():
                 continue
             tr = truth_from_fg(st)
             m = suite.step(tr, tick)
-            out = ap.step(sensors_from_icd(m), PERIOD_S)
-            e = out.est
-
-            # Senaryo: hedefler ve devreye alma.
-            if not engaged and t >= align_s:
-                tgt = [e.alt, e.yaw, args.hiz]
-                engaged = True
-                print(f"  t={t:6.1f} s  otopilot devrede: irtifa {e.alt:.0f} m, heading {math.degrees(e.yaw):.0f}°, "
-                      f"hiz {args.hiz:.0f} m/s")
-            if engaged and not alt_step_done and 0 <= args.irtifa_adim <= t:
-                tgt[0] += 50.0
-                alt_step_done = True
-                print(f"  t={t:6.1f} s  irtifa adimi: hedef {tgt[0]:.0f} m")
-            if engaged and not hdg_step_done and 0 <= args.heading_adim <= t:
-                tgt[1] = (tgt[1] + math.radians(30)) % (2 * math.pi)
-                hdg_step_done = True
-                print(f"  t={t:6.1f} s  heading adimi: hedef {math.degrees(tgt[1]):.0f}°")
-            ap.set_targets(*tgt, engaged=engaged)
+            if args.hil:
+                ap.prepare(m, tick)
+            else:
+                out = ap.step(sensors_from_icd(m), PERIOD_S)
+                e, roll_cmd, pitch_cmd = out.est, out.roll_cmd, out.pitch_cmd
+                cmd = (out.aileron, out.elevator, out.rudder, out.throttle)
 
             while time.perf_counter() < next_t:
                 pass
             next_t += PERIOD_S
 
-            if engaged:
-                ctl = (out.aileron, out.elevator, out.rudder, out.throttle)
+            if args.hil:
+                act, e = ap.exchange()
+                roll_cmd, pitch_cmd = (e.roll_cmd, e.pitch_cmd) if e is not None else (math.nan, math.nan)
+                # Kart devrede değilse (command henüz ulaşmadı) yüzeyleri nötr
+                # yollar; o kumandayı FG'ye iletmeyiz. Zaman aşımında da son
+                # geçerli kumanda korunur (Karar 6).
+                if act is not None and ap.card_engaged:
+                    ctl = (act.aileron, act.elevator, act.rudder, act.throttle)
+                if engaged:
+                    fg.send_controls(*ctl)
+            elif engaged:
+                ctl = cmd
                 fg.send_controls(*ctl)
 
+            # Senaryo: hedefler ve devreye alma (kestirim yoksa — telemetri
+            # kayıp — bu tik atlanır).
+            if e is None:
+                pass
+            elif not engaged and t >= align_s:
+                tgt = [e.alt, e.yaw, args.hiz]
+                engaged = True
+                print(f"  t={t:6.1f} s  otopilot devrede: irtifa {e.alt:.0f} m, heading {math.degrees(e.yaw):.0f}°, "
+                      f"hiz {args.hiz:.0f} m/s")
+            if e is not None and engaged and not alt_step_done and 0 <= args.irtifa_adim <= t:
+                tgt[0] += 50.0
+                alt_step_done = True
+                print(f"  t={t:6.1f} s  irtifa adimi: hedef {tgt[0]:.0f} m")
+            if e is not None and engaged and not hdg_step_done and 0 <= args.heading_adim <= t:
+                tgt[1] = (tgt[1] + math.radians(30)) % (2 * math.pi)
+                hdg_step_done = True
+                print(f"  t={t:6.1f} s  heading adimi: hedef {math.degrees(tgt[1]):.0f}°")
+            ap.set_targets(*tgt, engaged=engaged)
+
+            card = (ap.ok, ap.rtt_ms, ap.comp_us, ap.rx_err) if args.hil else (-1, -1.0, -1.0, -1)
+            est = est_values(e, roll_cmd, pitch_cmd)
             rows.append([tick, now - t0, st["t_sim"], *tr.gyro, *m.gyro, *tr.accel, *m.accel,
                          *tr.mag, *m.mag, tr.baro_pa, m.baro_pa, tr.pitot_pa, m.pitot_pa,
                          tr.lat_deg, tr.lon_deg, tr.alt_m, m.gps_lat_e7 * 1e-7, m.gps_lon_e7 * 1e-7, m.gps_alt_m,
-                         *np.degrees(tr.euler), tr.airspeed, -1, -1.0, -1.0, -1,
+                         *np.degrees(tr.euler), tr.airspeed, *card,
                          m.imu_t_us, m.mag_t_us, m.baro_t_us, m.pitot_t_us, m.gps_t_us, m.valid,
-                         e.roll, e.pitch, e.yaw, e.alt, e.vz, e.airspeed, *e.gyro_bias,
-                         *ctl, out.roll_cmd, out.pitch_cmd, *tgt, int(engaged)])
+                         *est[:9], *ctl, *est[9:], *tgt, int(engaged)])
 
             if tick % 2 == 0:
                 telem.sendto(json.dumps({
@@ -198,7 +294,8 @@ def main():
                     "alt": [tr.alt_m, isa_altitude(m.baro_pa), m.gps_alt_m, isa_altitude(tr.baro_pa)],
                     "ias": [tr.airspeed, math.sqrt(max(m.pitot_pa, 0.0) * 2 / RHO0)],
                     "roll": math.degrees(tr.euler[0]), "pitch": math.degrees(tr.euler[1]),
-                    "ok": -1, "rtt": -1.0, "comp": -1.0, "lost": 0, "skipped": skipped, "seed": args.seed,
+                    "ok": card[0], "rtt": card[1], "comp": card[2],
+                    "lost": ap.link.timeouts if args.hil else 0, "skipped": skipped, "seed": args.seed,
                 }).encode(), TELEM_ADDR)
             tick += 1
             if tick % 25 == 0 and msvcrt.kbhit() and msvcrt.getwch().lower() == "q":
@@ -211,17 +308,21 @@ def main():
         # Bırakırken yüzeyleri nötrle, gazı koru: uçak düz süzülsün.
         fg.send_controls(0.0, 0.0, 0.0, ctl[3])
         fg.close()
+        if args.hil:
+            ap.close()
 
     if rows:
-        report(rows, args, skipped, stale_ticks)
+        report(rows, args, skipped, stale_ticks, ap if args.hil else None)
 
 
-def report(rows, args, skipped, stale_ticks):
-    os.makedirs(DATA_DIR, exist_ok=True)
+def report(rows, args, skipped, stale_ticks, hil=None):
+    mode = "hil" if hil else "sil"
+    data_dir = os.path.join(REPO, "data", mode)
+    os.makedirs(data_dir, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    base = os.path.join(DATA_DIR, f"sil_seed{args.seed}_{stamp}")
+    base = os.path.join(data_dir, f"{mode}_seed{args.seed}_{stamp}")
     with open(base + ".csv", "w", newline="") as f:
-        f.write(f"# seed={args.seed} tick_hz={TICK_HZ} mod=sil hiz={args.hiz} "
+        f.write(f"# seed={args.seed} tick_hz={TICK_HZ} mod={mode} hiz={args.hiz} "
                 f"irtifa_adim={args.irtifa_adim} heading_adim={args.heading_adim} fg_donma_tik={stale_ticks} "
                 f"params=bridge/sensors/params.yaml\n")
         w = csv.writer(f)
@@ -230,11 +331,18 @@ def report(rows, args, skipped, stale_ticks):
     a = np.array(rows, dtype=float)
     print(f"\n{len(a)} tik, atlanan {skipped}, FlightGear donmasinda beklenen {stale_ticks} tik "
           f"({stale_ticks * PERIOD_S:.1f} s)")
-    plot(a, args.seed, base + ".png")
+    if hil:
+        r, cu = np.array(hil.rtts), np.array(hil.comps)
+        print(f"kart: cevap {len(r)}, zaman asimi {hil.link.timeouts}, gec gelen {hil.link.late}")
+        if len(r):
+            print(f"  gidis-donus medyan {np.median(r):.2f} / p99 {np.percentile(r, 99):.2f} / max {r.max():.2f} ms")
+            print(f"  kart hesap (cerceve tamam -> aktuator hazir) medyan {np.median(cu):.1f} / "
+                  f"max {cu.max():.1f} us")
+    plot(a, args.seed, base + ".png", mode)
     print(f"kayit: {os.path.relpath(base, REPO)}.csv / .png")
 
 
-def plot(a, seed, png_path):
+def plot(a, seed, png_path, mode="sil"):
     c = {k: i for i, k in enumerate(COLS)}
     t = a[:, c["tick"]] * PERIOD_S
     eng = a[:, c["engaged"]] > 0
@@ -297,7 +405,8 @@ def plot(a, seed, png_path):
         x.legend(loc="best", fontsize=9)
         if eng.any():
             x.axvline(t[np.argmax(eng)], color="k", lw=0.8, ls=":")
-    fig.suptitle(f"SIL ucusu — otopilot C kodu FlightGear'daki ucagi ucuruyor (PC'de), seed {seed}")
+    where = "STM32F411 kartta" if mode == "hil" else "PC'de"
+    fig.suptitle(f"{mode.upper()} ucusu — otopilot C kodu FlightGear'daki ucagi ucuruyor ({where}), seed {seed}")
     fig.tight_layout()
     fig.savefig(png_path, dpi=100)
 

@@ -26,6 +26,10 @@ flags:
       BARO: 3
       PITOT: 4
       GPS: 5
+  actuator_status:
+    doc: "Aktüatör paketinin status alanı (otopilot modu). Loopback derlemesinde status gelen valid maskesidir."
+    bits:
+      ENGAGED: 0
 
 messages:
   - name: sensor
@@ -73,4 +77,38 @@ messages:
       - {name: period_cyc,  type: u32, doc: "bu sensör paketiyle bir öncekinin tamamlanması arası [çevrim]"}
       - {name: compute_cyc, type: u32, doc: "paketin tamamlanmasından cevabın hazırlanmasına kadar [çevrim]"}
       - {name: rx_errors,   type: u16, doc: "kartın saydığı CRC/çerçeve hatası (taşarak sayar)"}
-      - {name: status,      type: u8,  doc: "kart durum bitleri (şimdilik: loopback modunda gelen valid maskesi)"}
+      - {name: status,      type: u8,  doc: "actuator_status bitleri (loopback derlemesinde: gelen valid maskesi)"}
+
+  - name: command
+    id: 0x03
+    direction: bridge_to_mcu
+    rate_hz: 10
+    doc: >
+      Otopilotun dış halka hedefleri ve devreye alma. Köprü bunu sensör çerçevesiyle aynı
+      yazmada, hedef değiştiğinde ve ayrıca her 10 tikte bir yollar; bir çerçeve kaybolsa
+      sonraki düzeltir. Cevabı yoktur; kart devrede olup olmadığını aktüatör status'ünde bildirir.
+    fields:
+      - {name: alt,      type: f32, doc: "hedef basınç irtifası [m] (ISA, 1013.25 hPa)"}
+      - {name: heading,  type: f32, doc: "hedef heading, gerçek kuzeye göre [rad]"}
+      - {name: airspeed, type: f32, doc: "hedef gösterge hava hızı [m/s]"}
+      - {name: engaged,  type: u8,  doc: "1: otopilot devrede, 0: kapalı (yüzeyler nötr, integraller sıfırlanır)"}
+
+  - name: telemetry
+    id: 0x04
+    direction: mcu_to_bridge
+    rate_hz: 100
+    doc: >
+      Kartın kestirimi ve iç halka referansları; her aktüatör paketinin hemen ardından ayrı bir
+      USB paketiyle gelir (aktüatör cevabının gecikmesine girmesin diye ayrı). Kayıt, grafik ve
+      MAVLink telemetrisinin kaynağı. Çerçeve 63 baytı geçmemeli: kartın USB gönderimi tek pakettir.
+    fields:
+      - {name: seq,       type: u32,      doc: "ait olduğu sensör paketinin seq'i"}
+      - {name: roll,      type: f32,      doc: "[rad]"}
+      - {name: pitch,     type: f32,      doc: "[rad]"}
+      - {name: yaw,       type: f32,      doc: "heading, gerçek kuzeye göre [rad], 0..2pi"}
+      - {name: alt,       type: f32,      doc: "basınç irtifası [m]"}
+      - {name: vz,        type: f32,      doc: "dikey hız, yukarı + [m/s]"}
+      - {name: airspeed,  type: f32,      doc: "gösterge hava hızı [m/s]"}
+      - {name: gyro_bias, type: "f32[3]", doc: "filtrenin bulduğu jiroskop bias'ı [rad/s]"}
+      - {name: roll_cmd,  type: f32,      doc: "dış halkanın roll komutu [rad]"}
+      - {name: pitch_cmd, type: f32,      doc: "dış halkanın pitch komutu [rad]"}
