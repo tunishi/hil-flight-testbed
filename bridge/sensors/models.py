@@ -189,6 +189,10 @@ class SensorSuite:
         self.last_tick = {k: None for k in STREAM}
         self.seq = 0
         self.msg = icd.Sensor()
+        # Arıza enjeksiyonu: senaryo/çağıran ayarlar. Örnekler yine çekilir ki
+        # rastgele diziler arızalı ve arızasız koşuda aynı kalsın (Karar 11).
+        self.gyro_fault = np.zeros(3)     # jiroskop çıktısına eklenen ani bias [rad/s]
+        self.gps_lost = False             # True: GPS fix yok, mesaj güncellenmez
 
     def _due(self, name, tick):
         last = self.last_tick[name]
@@ -206,7 +210,7 @@ class SensorSuite:
 
         # gyro ve accel aynı IMU yongası: aynı anda örneklenir, tek damga.
         if self._due("gyro", tick):
-            m.gyro = tuple(float(x) for x in self.gyro.sample(truth.gyro))
+            m.gyro = tuple(float(x) for x in self.gyro.sample(truth.gyro) + self.gyro_fault)
             m.imu_t_us = t_us
         if self._due("accel", tick):
             m.accel = tuple(float(x) for x in self.accel.sample(truth.accel))
@@ -221,16 +225,17 @@ class SensorSuite:
             m.pitot_t_us = t_us
         if self._due("gps", tick):
             lat, lon, alt, vel = self.gps.sample()
-            m.gps_lat_e7 = int(round(lat * 1e7))
-            m.gps_lon_e7 = int(round(lon * 1e7))
-            m.gps_alt_m = float(alt)
-            m.gps_vel_ned = tuple(float(x) for x in vel)
-            m.gps_t_us = t_us
+            if not self.gps_lost:
+                m.gps_lat_e7 = int(round(lat * 1e7))
+                m.gps_lon_e7 = int(round(lon * 1e7))
+                m.gps_alt_m = float(alt)
+                m.gps_vel_ned = tuple(float(x) for x in vel)
+                m.gps_t_us = t_us
 
         m.seq = self.seq
         m.t_us = t_us
-        m.valid = int(V.GYRO | V.ACCEL | V.MAG | V.BARO | V.PITOT | V.GPS)
-        m.gps_fix = self.gps.fix
+        m.valid = int(V.GYRO | V.ACCEL | V.MAG | V.BARO | V.PITOT | (0 if self.gps_lost else V.GPS))
+        m.gps_fix = 0 if self.gps_lost else self.gps.fix
         self.seq += 1
         # Çağıran paketi kodlayıp saklayabilsin diye kopya döner; iç durum değişmeden kalır.
         return icd.Sensor(**vars(m))

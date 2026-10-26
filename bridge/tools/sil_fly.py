@@ -15,6 +15,11 @@ Akış:
   2. filtre hizalanırken (align_time) otopilot kapalı, uçak serbest
   3. devreye girer: hedefler o anki irtifa / heading, hız --hiz
   4. senaryo: --irtifa-adim saniyesinde +50 m, --heading-adim saniyesinde +30°
+  5. arıza enjeksiyonu (isteğe bağlı): --ariza-bias / --ariza-gps saniyesinde,
+     ya da uçuş sırasında pencerede b / g tuşu. Arıza köprünün sensör
+     modelinde bindirilir; kart ve otopilot habersizdir.
+       b: roll jiroskobuna ani +2 °/s bias (kalıcı) — filtre bias'ı öğrenip toparlamalı
+       g: 10 s GPS kaybı — otopilot GPS kullanmıyor, etkilenmemeli; QGC'de konum donar
 
 Önce: flightgear/start_hil_havada.bat; FlightGear açıldıktan sonra ~20 s
 bekle (açılıştaki arazi yükleme donmaları, DESIGN.md "FlightGear donmaları").
@@ -70,7 +75,17 @@ COLS = CHAIN_COLS + [
     "est_roll", "est_pitch", "est_yaw", "est_alt", "est_vz", "est_airspeed",
     "est_bias_p", "est_bias_q", "est_bias_r",
     "ail", "ele", "rud", "thr", "roll_cmd", "pitch_cmd",
-    "tgt_alt", "tgt_hdg", "tgt_spd", "engaged"]
+    "tgt_alt", "tgt_hdg", "tgt_spd", "engaged", "fault"]
+
+# Arıza enjeksiyonu. MPU6050'nin açılış bias'ı ±20 °/s'ye kadar çıkabiliyor
+# (veri sayfası); 2 °/s'lik ani kayma (ör. sıcaklık) gerçekçi. Kayıtlı uçuşta
+# offline denendi: roll kestirim hatası ~20 s'de en fazla ~15°, filtre bias'ı
+# ~60 s'de öğreniyor. Yaw ekseni seçilmedi: mag bilerek zayıf bağlı, aynı
+# bias heading'i 30° kaydırıyor.
+FAULT_BIAS = 1      # "fault" sütunu bit maskesi
+FAULT_GPS = 2
+GYRO_FAULT = np.radians([2.0, 0.0, 0.0])
+GPS_LOST_S = 10.0
 
 
 # Motor çalıştıktan sonra karışım bu değere sabitlenir. c172p.autostart()
@@ -193,6 +208,10 @@ def main():
     ap_.add_argument("--hiz", type=float, default=45.0, help="hedef gosterge hava hizi [m/s]")
     ap_.add_argument("--irtifa-adim", type=float, default=40.0, help="+50 m adiminin zamani [s], <0 kapali")
     ap_.add_argument("--heading-adim", type=float, default=100.0, help="+30 derece adiminin zamani [s], <0 kapali")
+    ap_.add_argument("--ariza-bias", type=float, default=-1.0,
+                     help="roll jiroskobuna +2 °/s bias zamani [s], <0 kapali (ucusta b tusu)")
+    ap_.add_argument("--ariza-gps", type=float, default=-1.0,
+                     help="10 s GPS kaybinin baslangici [s], <0 kapali (ucusta g tusu)")
     ap_.add_argument("--motor-yok", action="store_true", help="motoru calistirma (zaten calisiyorsa)")
     ap_.add_argument("--mavlink-yok", action="store_true",
                      help="QGroundControl'e MAVLink yayinlama (varsayilan: UDP 14550'ye yayinlar)")
@@ -219,11 +238,13 @@ def main():
     engaged = False
     tgt = [0.0, 0.0, args.hiz]
     alt_step_done = hdg_step_done = False
+    bias_t, gps_t = args.ariza_bias, args.ariza_gps
+    fault = 0
     fg = FgLink()
     try:
         st = wait_fg(fg)
         print(f"Ucus basliyor. seed={args.seed}. Ilk {align_s:.0f} s filtre hizalaniyor, otopilot kapali. "
-              f"Bitirmek icin bu pencerede q.")
+              f"Bitirmek icin bu pencerede q. Ariza: b = gyro bias, g = GPS kaybi.")
         gc.disable()
         t0 = time.perf_counter()
         next_t = t0 + PERIOD_S
@@ -255,6 +276,18 @@ def main():
                 tick += 1
                 continue
             tr = truth_from_fg(st)
+            new_fault = ((FAULT_BIAS if 0 <= bias_t <= t else 0)
+                         | (FAULT_GPS if 0 <= gps_t <= t < gps_t + GPS_LOST_S else 0))
+            if new_fault != fault:
+                for bit, on_msg, off_msg in ((FAULT_BIAS, "ARIZA: roll jiroskobuna +2 °/s bias", None),
+                                             (FAULT_GPS, "ARIZA: GPS kaybi (10 s)", "GPS geri geldi")):
+                    if new_fault & bit and not fault & bit:
+                        print(f"  t={t:6.1f} s  {on_msg}")
+                    elif fault & bit and not new_fault & bit and off_msg:
+                        print(f"  t={t:6.1f} s  {off_msg}")
+                fault = new_fault
+            suite.gyro_fault = GYRO_FAULT if fault & FAULT_BIAS else np.zeros(3)
+            suite.gps_lost = bool(fault & FAULT_GPS)
             m = suite.step(tr, tick)
             if args.hil:
                 ap.prepare(m, tick)
@@ -307,7 +340,7 @@ def main():
                          tr.lat_deg, tr.lon_deg, tr.alt_m, m.gps_lat_e7 * 1e-7, m.gps_lon_e7 * 1e-7, m.gps_alt_m,
                          *np.degrees(tr.euler), tr.airspeed, *card,
                          m.imu_t_us, m.mag_t_us, m.baro_t_us, m.pitot_t_us, m.gps_t_us, m.valid,
-                         *est[:9], *ctl, *est[9:], *tgt, int(engaged)])
+                         *est[:9], *ctl, *est[9:], *tgt, int(engaged), fault])
 
             if mav is not None:
                 t_mav = time.perf_counter()
@@ -327,8 +360,14 @@ def main():
                     "lost": ap.link.timeouts if args.hil else 0, "skipped": skipped, "seed": args.seed,
                 }).encode(), TELEM_ADDR)
             tick += 1
-            if tick % 25 == 0 and msvcrt.kbhit() and msvcrt.getwch().lower() == "q":
-                break
+            if tick % 25 == 0 and msvcrt.kbhit():
+                key = msvcrt.getwch().lower()
+                if key == "q":
+                    break
+                if key == "b" and bias_t < 0:
+                    bias_t = tick * PERIOD_S
+                elif key == "g" and not fault & FAULT_GPS:
+                    gps_t = tick * PERIOD_S
     except KeyboardInterrupt:
         pass
     finally:
@@ -358,6 +397,7 @@ def report(rows, args, skipped, stale_ticks, hil=None):
     with open(base + ".csv", "w", newline="") as f:
         f.write(f"# seed={args.seed} tick_hz={TICK_HZ} mod={mode} hiz={args.hiz} "
                 f"irtifa_adim={args.irtifa_adim} heading_adim={args.heading_adim} fg_donma_tik={stale_ticks} "
+                f"ariza_bias_dps={np.degrees(GYRO_FAULT).tolist()} gps_kayip_s={GPS_LOST_S} "
                 f"params=bridge/sensors/params.yaml\n")
         w = csv.writer(f)
         w.writerow(COLS)
@@ -434,6 +474,20 @@ def plot(a, seed, png_path, mode="sil"):
     x.set_xlabel("zaman [s]")
     x.set_title("Otopilotun kumandalari (aileron, elevator, rudder: -1..1; gaz 0..1)")
 
+    # Arızalar: GPS kaybı süresi gölgeli bant, kalıcı gyro bias başladığı an çizgi.
+    fault = a[:, c["fault"]].astype(int)
+    for bit in (FAULT_GPS, FAULT_BIAS):
+        on = np.r_[False, (fault & bit) > 0, False]
+        edges = np.flatnonzero(np.diff(on.astype(int)))
+        for i, (k0, k1) in enumerate(zip(edges[::2], edges[1::2])):
+            for x in ax:
+                first = i == 0 and x is ax[0]
+                if bit == FAULT_GPS:
+                    x.axvspan(t[k0], t[k1 - 1], color="#805ad5", alpha=0.15,
+                              label="ariza: GPS kaybi" if first else None)
+                else:
+                    x.axvline(t[k0], color="#c53030", lw=1.4, ls="-.",
+                              label="ariza: roll gyro +2 °/s bias" if first else None)
     for x in ax:
         x.grid(alpha=0.3)
         x.legend(loc="best", fontsize=9)
