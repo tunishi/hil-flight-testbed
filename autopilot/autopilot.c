@@ -29,7 +29,7 @@ void ap_default_config(ap_config *cfg)
      * olarak çalışıyordu. */
     cfg->kp_mag = 0.03f;
     cfg->ki_mag = 0.001f;
-    cfg->declination = 0.0449f;     /* LFMD civarı ~2,6° doğu = atan(1,1/24,5) (bridge/transform MAG_NED_UT) */
+    cfg->declination = 0.1087f;     /* LTAC ~6,2° doğu = atan(2,74/25,11) (bridge/transform MAG_NED_UT) */
     cfg->min_airspeed_comp = 10.0f;
     cfg->acc_trust_band = 0.2f;
     cfg->align_time = 5.0f;

@@ -1,6 +1,7 @@
 @echo off
 REM ============================================================
-REM  HIL kopru icin: FlightGear'i havada (5000 ft, 95 kt) baslatir.
+REM  HIL kopru icin: FlightGear'i Ankara Esenboga (LTAC) ustunde, havada
+REM  (6500 ft MSL, 95 kt, dogu yonunde) baslatir.
 REM    cikis : hil_sensor_out (tam durum, 100 Hz) -> UDP 5500
 REM    giris : hil_ctrl_in    (aileron, elevator, rudder, throttle) <- UDP 5501
 REM
@@ -9,7 +10,20 @@ REM    %USERPROFILE%\FlightGear\Downloads\fgdata_2024_1\Protocol\
 REM  (repo'daki flightgear\hil_sensor_out.xml degisirse oraya tekrar kopyala)
 REM
 REM  Motor havada calismaz baslar; bridge/tools/sil_fly.py telnet uzerinden
-REM  c172p.autostart() cagirarak calistirir. Yoksa ucak 5000 ft'ten suzulur.
+REM  c172p.autostart() cagirarak calistirir. Yoksa ucak suzulur.
+REM
+REM  Yer: LTAC referans noktasi (40.1281N 32.9951E, meydan ~953 m). 6500 ft =
+REM  ~1980 m MSL, meydanin ~1000 m ustu; doguya 160 s'lik ucus (~7 km) bolgedeki
+REM  tepeleri rahat asar. --airport yerine lat/lon: --airport pist yonunu
+REM  dayatabiliyor, heading 90 kalsin. Yer degisirse bridge/transform
+REM  MAG_NED_UT ve autopilot.c declination da degismeli (manyetik alan).
+REM  Sahne (arazi) bir kez indirilmis olmali: flightgear\sahne_indir_LTAC.bat
+REM
+REM  Hava sabit (--metar): ruzgarsiz, meydanda 9 C (~ISA), 1013 hPa. Bunsuz FG
+REM  LTAC'ta havayi sicak kuruyor (deniz seviyesi 26 C) ve c172p.autostart()
+REM  karisimi buna gore ayarlayinca motor tam gazda durabiliyor (2026-10-26
+REM  provasi: gaz 1,0'da hiz 24 m/s, -4 m/s). Sabit hava ayrica her kosuyu ayni
+REM  kosulda yapar (tekrarlanabilirlik).
 REM  Telnet 5500 TCP'de, durum cikisi 5500 UDP'de; protokoller farkli,
 REM  cakismazlar.
 REM ============================================================
@@ -24,13 +38,16 @@ if not exist %FGFS_EXE% (
 
 %FGFS_EXE% ^
   --aircraft=c172p ^
-  --altitude=5000 ^
+  --lat=40.1281 ^
+  --lon=32.9951 ^
+  --altitude=6500 ^
   --vc=95 ^
   --heading=90 ^
   --in-air ^
   --timeofday=noon ^
   --disable-ai-traffic ^
   --disable-real-weather-fetch ^
+  --metar="LTAC 261200Z 00000KT 9999 SKC 09/M03 Q1013" ^
   --disable-terrasync ^
   --telnet=5500 ^
   --generic=socket,out,100,127.0.0.1,5500,udp,hil_sensor_out ^

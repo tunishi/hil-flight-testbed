@@ -73,6 +73,17 @@ COLS = CHAIN_COLS + [
     "tgt_alt", "tgt_hdg", "tgt_spd", "engaged"]
 
 
+# Motor çalıştıktan sonra karışım bu değere sabitlenir. c172p.autostart()
+# karışımı JSBSim'in auto-mixture değerine göre fakirleştiriyor; LTAC'ta bu
+# 0,27 çıkıyor ve tam gazda motoru durduruyor (2026-10-26 provası: gaz 1,0'da
+# hız 24 m/s). LTAC üstü ~5000-6500 ft'te tam gaz taraması: 0,27 ve 1,0
+# duruyor, 0,4 ~2500, 0,6 ~2570, 0,8 ~2250 rpm. Autostart marşı 5 s devrede
+# tutar; karışım marş bırakıldıktan sonra, autostart'ın kendi yazdığı
+# özelliğe (current-engine/mixture) yazılır.
+MIXTURE = 0.6
+MIN_FULL_RPM = 1800
+
+
 def start_engine():
     sys.path.insert(0, os.path.join(REPO, "flightgear"))
     import engine_start
@@ -80,26 +91,32 @@ def start_engine():
     s = engine_start.connect()
     engine_start.read_all(s, wait=1.0)
     engine_start.wait_until_ready(s)
-    if engine_start.is_running(s):
-        print("  motor zaten calisiyor")
-        s.close()
-        return True
-    # c172p'nin kendi otomatik marşı (Nasal/c172p.nas autostart): pil, sigorta,
-    # mixture ve marşı uçağın kendi mantığıyla ayarlar; havada pervane durmuşken
-    # elle ayarlanan SETUP yolu çalışmadı (2026-10-23).
-    engine_start.cmd(s, "run nasal script=c172p.autostart()")
-    for _ in range(20):
-        time.sleep(1)
+    ok = False
+    for attempt in range(1, 4):
         if engine_start.is_running(s):
-            print("  motor calisiyor (c172p autostart)")
-            s.close()
-            return True
-    for path, value in engine_start.SETUP:
-        engine_start.cmd(s, f"set {path} {value}")
-    time.sleep(1)
-    ok = engine_start.start_engine(s) and engine_start.is_running(s)
+            print("  motor calisiyor")
+        else:
+            # c172p'nin kendi otomatik marşı (Nasal/c172p.nas autostart): pil,
+            # sigorta ve marşı uçağın kendi mantığıyla ayarlar; havada pervane
+            # durmuşken elle ayarlanan SETUP yolu çalışmadı (2026-10-23).
+            engine_start.cmd(s, "run nasal script=c172p.autostart()")
+            time.sleep(7)  # autostart marşı 5 s tutar, sonra bırakır
+            print(f"  autostart ({attempt}. deneme): "
+                  + ("calisiyor" if engine_start.is_running(s) else "calismadi"))
+        # Karışımı sabitle ve tam gazda dene: "running" tek başına yetmiyor,
+        # motor rölantide çalışıp tam gazda durabiliyor. Gaz 1,0'da bırakılır;
+        # otopilot devreye girince kendi gazını yollar.
+        engine_start.cmd(s, f"set /controls/engines/current-engine/mixture {MIXTURE}")
+        time.sleep(1)
+        engine_start.cmd(s, "set /controls/engines/engine[0]/throttle 1.0")
+        time.sleep(5)
+        rpm = engine_start.value_of(engine_start.cmd(s, "get /engines/engine[0]/rpm")) or 0.0
+        ok = engine_start.is_running(s) and rpm >= MIN_FULL_RPM
+        print(f"  tam gaz denemesi: {rpm:.0f} rpm")
+        if ok:
+            break
     s.close()
-    print("  motor calisiyor" if ok else "  MOTOR CALISMADI — gaz etkisiz olacak")
+    print("  motor calisiyor" if ok else "  MOTOR CALISMADI / GUC VERMIYOR — gaz etkisiz olacak, ucusu q ile bitir")
     return ok
 
 

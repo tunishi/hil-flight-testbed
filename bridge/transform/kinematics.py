@@ -30,10 +30,13 @@ FT = 0.3048           # m / ft
 PSF = 47.880258       # Pa / (lbf/ft^2)
 INHG = 3386.389       # Pa / inHg
 
-# Yerel manyetik alan, NED [µT]. LFMD (Cannes, 43.5N 7.0E) civarı için WMM
-# değerlerine yakın sabit: toplam ~47 µT, eğim ~58°, sapma ~2.5°. Uçuş birkaç
-# km içinde kaldığı için sabit almak yeterli; başka bölgede uçulursa değişir.
-MAG_NED_UT = np.array([24.5, 1.1, 39.6])
+# Yerel manyetik alan, NED [µT]. LTAC (Ankara Esenboğa, 40.13N 33.00E, 2 km)
+# için WMM2025, 2026.8: toplam 48,2 µT, eğim 58,4°, sapma 6,2° doğu. NOAA'nın
+# resmi katsayı dosyasıyla hesaplandı; hesap NOAA'nın test değerlerini tuttu.
+# Uçuş birkaç km içinde kaldığı için sabit almak yeterli; başlangıç yeri
+# (flightgear/start_hil_havada.bat) değişirse bu da değişmeli. Önceki değer
+# LFMD içindi: [24.5, 1.1, 39.6].
+MAG_NED_UT = np.array([25.11, 2.74, 41.08])
 
 
 def dcm_body_from_ned(phi, theta, psi):
