@@ -424,7 +424,7 @@ def plot(a, seed, png_path, mode="sil"):
             x.axvline(t[np.argmax(eng)], color="k", lw=0.8, ls=":")
     where = "STM32F411 kartta" if mode == "hil" else "PC'de"
     fig.suptitle(f"{mode.upper()} ucusu — otopilot C kodu FlightGear'daki ucagi ucuruyor ({where}), seed {seed}")
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0, 1, 0.985))  # suptitle ilk grafigin basligina binmesin
     fig.savefig(png_path, dpi=100)
 
 
