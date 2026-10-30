@@ -44,3 +44,10 @@ Bitirme_*.pdf
 
 # Motor yardimci betiginin calisma logu
 flightgear/engine_start.log
+
+# DRL öğrenme filmi: ara klipler ve geçici dosyalar (d4_film.py yeniden üretir); birleşik film tutulur
+drl/runs/film/*/[0-9][0-9]_*
+drl/runs/film/*/liste.txt
+drl/fgvideo-*.mp4
+# Eğitim konsol çıktıları (sonuçlar README'de)
+drl/runs/log_*.txt
