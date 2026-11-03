@@ -1,0 +1,5 @@
+Kart kaybi: 1 olay. Toparlanma olcutu (kestirime gore, hedefe): |irtifa| < 3.0 m, |heading| < 3.0°, |roll| < 5.0°, 3.0 s kesintisiz. Emniyet pilotu 0.5 s sonra.
+  1. kopma t=42.6 s | kart geri: +  9.3 s | yeniden devrede: + 15.3 s | toparlandi: +  yok
+     kopmadan toparlanmaya gercek sapma: irtifa -172.4…-106.9 m, heading en fazla 48.9°, yatis -1.1…+30.2°
+     devralma aninda gercek: yatis +30.2°, burun +1.9°, irtifa -172.4 m, hiz 25.4 m/s | kestirim hatasi yatis +1.2°, burun +0.5°
+     dalistan cikis: en alcak nokta hedefin -322.3 m, devralmadan 27.1 s sonra

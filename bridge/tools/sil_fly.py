@@ -20,6 +20,13 @@ Akış:
      modelinde bindirilir; kart ve otopilot habersizdir.
        b: roll jiroskobuna ani bias (kalıcı, varsayılan +2 °/s, --ariza-bias-dps) — filtre bias'ı öğrenip toparlamalı
        g: 10 s GPS kaybı — otopilot GPS kullanmıyor, etkilenmemeli; QGC'de konum donar
+  6. (HIL) kart kaybı: uçuşta kartın USB kablosu çekilebilir ya da reset tuşuna
+     basılabilir. Köprü kopmayı görür, FAILSAFE_S sonra test tezgâhının
+     "emniyet pilotu" kanatları düzler (aileron/rudder 0, elevator ve gaz son
+     değerinde). Kart geri gelince köprü yeniden bağlanır; kart sıfırdan
+     açıldığı için otopilot kapalı tutulur, filtre havada yeniden hizalanır
+     (align_time), sonra otopilot KESİNTİDEN ÖNCEKİ hedeflerle yeniden devreye
+     girer. Kayıtta "link" sütunu, sonunda kesinti/toparlanma süreleri.
 
 Önce: flightgear/start_hil_havada.bat; FlightGear açıldıktan sonra ~20 s
 bekle (açılıştaki arazi yükleme donmaları, DESIGN.md "FlightGear donmaları").
@@ -75,7 +82,7 @@ COLS = CHAIN_COLS + [
     "est_roll", "est_pitch", "est_yaw", "est_alt", "est_vz", "est_airspeed",
     "est_bias_p", "est_bias_q", "est_bias_r",
     "ail", "ele", "rud", "thr", "roll_cmd", "pitch_cmd",
-    "tgt_alt", "tgt_hdg", "tgt_spd", "engaged", "fault"]
+    "tgt_alt", "tgt_hdg", "tgt_spd", "engaged", "fault", "link"]
 
 # Arıza enjeksiyonu. MPU6050'nin açılış bias'ı ±20 °/s'ye kadar çıkabiliyor
 # (veri sayfası); 2 °/s'lik ani kayma (ör. sıcaklık) gerçekçi. Kayıtlı uçuşta
@@ -86,6 +93,16 @@ FAULT_BIAS = 1      # "fault" sütunu bit maskesi
 FAULT_GPS = 2
 GYRO_FAULT_DPS = 2.0   # varsayılan; --ariza-bias-dps ile değişir (roll ekseni)
 GPS_LOST_S = 10.0
+
+# Kart kaybı (HIL). Son geçerli aktüatörden bu kadar süre sonra tezgâh
+# kanatları düzler; daha kısa aksaklıklarda son kumanda korunur (Karar 6).
+FAILSAFE_S = 0.5
+RECONNECT_EVERY_S = 0.3   # kopukken kart bu aralıkla aranır
+LOW_SPEED_MS = 30.0       # devredeyken gaz tamda ve hız bunun altındaysa motor uyarısı
+LINK_DOWN, LINK_OK, LINK_ALIGN = 0, 1, 2
+# Toparlanma ölçütü (otopilotun kendi kestirimine göre, hedefe): bu kadar süre
+# kesintisiz sağlanınca "toparlandı".
+RECOVER_ALT_M, RECOVER_HDG_DEG, RECOVER_ROLL_DEG, RECOVER_HOLD_S = 3.0, 3.0, 5.0, 3.0
 
 
 # Motor çalıştıktan sonra karışım bu değere sabitlenir. c172p.autostart()
@@ -135,7 +152,86 @@ def start_engine():
     return ok
 
 
-class HilAutopilot:
+class CardLoss:
+    """Kart kaybının durum makinesi (HIL'de gerçek kopma, SIL'de taklit).
+
+    DOWN: kart yok, kumanda tezgâhtan (failsafe_ctl). ALIGN: kart geri geldi ama
+    sıfırdan açıldı; otopilot kapalı tutulur, filtre hizalanır. OK: normal.
+    """
+
+    def __init__(self):
+        self.state = LINK_OK
+        self.last_ok_t = 0.0
+        self.align_until = 0.0
+        self.events = []   # kesinti başına sözlük: t_cut, t_back, t_engage, t_rec
+        self.card_engaged = False
+        self.cmd_dirty = True
+
+    def _went_down(self, t):
+        self.state = LINK_DOWN
+        self.card_engaged = False
+        self.events.append({"t_cut": self.last_ok_t, "t_seen": t})
+        print(f"  t={t:6.1f} s  KART KOPTU (son cevap t={self.last_ok_t:.2f} s) — "
+              f"{FAILSAFE_S:.1f} s sonra kumanda tezgahta, kart araniyor")
+
+    def _came_back(self, t, align_s, where):
+        self.state = LINK_ALIGN
+        self.align_until = t + align_s
+        self.cmd_dirty = True
+        self.events[-1]["t_back"] = t
+        print(f"  t={t:6.1f} s  kart geri geldi ({where}), "
+              f"kesinti {t - self.events[-1]['t_cut']:.1f} s — filtre {align_s:.0f} s hizalaniyor")
+
+    def _maybe_engage(self, t, answered):
+        if self.state == LINK_ALIGN and t >= self.align_until and answered:
+            self.state = LINK_OK
+            self.cmd_dirty = True
+            if self.events:
+                self.events[-1]["t_engage"] = t
+
+    def failsafe(self, t):
+        """Kart FAILSAFE_S'den uzun süredir kumanda vermiyor (kopuk, askıda ya da
+        yeniden hizalanıyor)."""
+        return self.state != LINK_OK or t - self.last_ok_t > FAILSAFE_S
+
+
+class SilCard(CardLoss):
+    """SIL'de kart kaybı taklidi (--kopma-sim). Kopukken otopilot adım atmaz;
+    pencere bitince yeni bir ap_init ile sıfırdan açılır — kartın reset'teki
+    hâli. Kablo çekmeden senaryoyu tekrar tekrar denemek için."""
+
+    def __init__(self, windows):
+        super().__init__()
+        self.ap = Autopilot()
+        self.windows = windows   # [(başlangıç, süre)]
+        self.engaged_sent = False
+
+    def _in_window(self, t):
+        return any(t0 <= t < t0 + d for t0, d in self.windows)
+
+    def service(self, t, align_s):
+        if self.state != LINK_DOWN and self._in_window(t):
+            self._went_down(t)
+        elif self.state == LINK_DOWN and not self._in_window(t):
+            self.ap = Autopilot()   # kart sıfırdan açıldı
+            self.engaged_sent = False
+            self._came_back(t, align_s, "SIL taklidi")
+        self._maybe_engage(t, self.state != LINK_DOWN)
+
+    def set_targets(self, alt, heading, airspeed, engaged):
+        self.engaged_sent = bool(engaged and self.state == LINK_OK)
+        self.ap.set_targets(alt, heading, airspeed, engaged=self.engaged_sent)
+
+    def step(self, s, dt, t):
+        if self.state == LINK_DOWN:
+            return None
+        out = self.ap.step(s, dt)
+        self.last_ok_t = t
+        self.card_engaged = self.engaged_sent
+        return out
+
+
+class HilAutopilot(CardLoss):
     """Otopilotu kartta koşturur (HIL): sil.Autopilot ile aynı rol, ICD üzerinden.
 
     Her tikte sensör çerçevesi yollanır, kart aktüatörle ve hemen ardından
@@ -146,18 +242,31 @@ class HilAutopilot:
     CMD_EVERY = 10
 
     def __init__(self, port=None):
+        super().__init__()
         from bridge.mcu_link import McuLink
         self.link = McuLink(port)
         self.cmd = icd.Command()
-        self.cmd_dirty = True
         self.frame = b""
         self.seq = 0
         # kayıt sütunları: card_ok, rtt_ms, card_compute_us, card_rx_errors
         self.ok, self.rtt_ms, self.comp_us, self.rx_err = -1, -1.0, -1.0, -1
-        self.card_engaged = False
         self.rtts, self.comps = [], []
+        self.next_try = 0.0
+
+    def service(self, t, align_s):
+        """Her tikte: kopukken kartı arar; geri gelince yeniden hizalama başlar.
+        Durum değişince ekrana yazar."""
+        if self.state != LINK_DOWN and not self.link.connected:
+            self._went_down(t)
+        if self.state == LINK_DOWN and t >= self.next_try:
+            self.next_try = t + RECONNECT_EVERY_S
+            if self.link.reconnect():
+                self._came_back(t, align_s, self.link.port)
+        self._maybe_engage(t, self.ok == 1)
 
     def set_targets(self, alt, heading, airspeed, engaged):
+        # Yeniden hizalanırken kart kapalı tutulur: sıfırdan açılmış filtreyle uçmasın.
+        engaged = engaged and self.state == LINK_OK
         new = icd.Command(alt=alt, heading=heading, airspeed=airspeed, engaged=int(engaged))
         if new != self.cmd:
             self.cmd, self.cmd_dirty = new, True
@@ -170,9 +279,12 @@ class HilAutopilot:
             self.cmd_dirty = False
         self.frame, self.seq = frame, m.seq
 
-    def exchange(self):
+    def exchange(self, t):
         """Tik anında. (aktüatör|None, telemetri|None). Zaman aşımında çağıran
         son geçerli kumandayı korur (Karar 6)."""
+        if not self.link.connected:
+            self.ok, self.rtt_ms, self.comp_us = 0, -1.0, -1.0
+            return None, None
         act, rtt = self.link.exchange_frame(self.frame, self.seq, PERIOD_S)
         if act is None:
             self.ok, self.rtt_ms, self.comp_us = 0, -1.0, -1.0
@@ -182,6 +294,7 @@ class HilAutopilot:
         self.comp_us = act.compute_cyc / MCU_HZ * 1e6
         self.rx_err = act.rx_errors
         self.card_engaged = bool(act.status & icd.ActuatorStatus.ENGAGED)
+        self.last_ok_t = t
         self.rtts.append(self.rtt_ms)
         self.comps.append(self.comp_us)
         tm = self.link.wait_telemetry(self.seq, time.perf_counter() + TELEM_WAIT_S)
@@ -189,6 +302,16 @@ class HilAutopilot:
 
     def close(self):
         self.link.close()
+
+
+def hdg_err_deg(est_yaw, tgt_yaw):
+    return math.degrees((est_yaw - tgt_yaw + math.pi) % (2 * math.pi) - math.pi)
+
+
+def recovered(e, tgt):
+    """Otopilot kendi kestirimine göre hedefte ve kanatlar düz mü."""
+    return (abs(e.alt - tgt[0]) < RECOVER_ALT_M and abs(hdg_err_deg(e.yaw, tgt[1])) < RECOVER_HDG_DEG
+            and abs(math.degrees(e.roll)) < RECOVER_ROLL_DEG)
 
 
 def est_values(e, roll_cmd, pitch_cmd):
@@ -214,6 +337,13 @@ def main():
                      help="roll jiroskobuna eklenecek bias [°/s]")
     ap_.add_argument("--ariza-gps", type=float, default=-1.0,
                      help="10 s GPS kaybinin baslangici [s], <0 kapali (ucusta g tusu)")
+    ap_.add_argument("--hatirlat", default="",
+                     help="HIL kart kaybi provasi: bu saniyelerde bip + 'SIMDI KABLOYU CEK' (or. 75,150)")
+    ap_.add_argument("--kopma-sim", default="",
+                     help="SIL: kart kaybi taklidi, baslangic:sure saniye (or. 70:5,150:1)")
+    ap_.add_argument("--kopma-davranis", choices=("duz", "spiral"), default="duz",
+                     help="kart yokken tezgah: duz = kanatlari duzler, spiral = aileron sabit, ucak spirale girer")
+    ap_.add_argument("--spiral-ail", type=float, default=0.3, help="spiral davranisinda sabit aileron (-1..1)")
     ap_.add_argument("--motor-yok", action="store_true", help="motoru calistirma (zaten calisiyorsa)")
     ap_.add_argument("--mavlink-yok", action="store_true",
                      help="QGroundControl'e MAVLink yayinlama (varsayilan: UDP 14550'ye yayinlar)")
@@ -229,7 +359,10 @@ def main():
         ap = HilAutopilot(args.port)
         print(f"kart: {ap.link.port} — otopilot KARTTA (HIL)")
     else:
-        ap = Autopilot()
+        windows = [tuple(float(v) for v in w.split(":")) for w in args.kopma_sim.split(",") if w.strip()]
+        ap = SilCard(windows)
+    if args.kopma_davranis == "spiral":
+        print(f"Kart yokken tezgah ucagi spirale sokar (aileron {args.spiral_ail:+.2f} sabit).")
     telem = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     # QGC dinlemiyorsa UDP paketleri sessizce kaybolur; zararı yok.
     mav = None if args.mavlink_yok else MavPublisher()
@@ -243,6 +376,8 @@ def main():
     bias_t, gps_t = args.ariza_bias, args.ariza_gps
     gyro_fault = np.radians([args.ariza_bias_dps, 0.0, 0.0])
     fault = 0
+    warn_t = 0.0
+    reminders = sorted(float(x) for x in args.hatirlat.split(",") if x.strip())
     fg = FgLink()
     try:
         st = wait_fg(fg)
@@ -293,28 +428,39 @@ def main():
             suite.gps_lost = bool(fault & FAULT_GPS)
             m = suite.step(tr, tick)
             if args.hil:
+                ap.service(t, align_s)
                 ap.prepare(m, tick)
             else:
-                out = ap.step(sensors_from_icd(m), PERIOD_S)
-                e, roll_cmd, pitch_cmd = out.est, out.roll_cmd, out.pitch_cmd
-                cmd = (out.aileron, out.elevator, out.rudder, out.throttle)
+                ap.service(t, align_s)
+                out = ap.step(sensors_from_icd(m), PERIOD_S, t)
+                if out is None:
+                    e, roll_cmd, pitch_cmd, cmd = None, math.nan, math.nan, None
+                else:
+                    e, roll_cmd, pitch_cmd = out.est, out.roll_cmd, out.pitch_cmd
+                    cmd = (out.aileron, out.elevator, out.rudder, out.throttle) if ap.card_engaged else None
 
             while time.perf_counter() < next_t:
                 pass
             next_t += PERIOD_S
 
             if args.hil:
-                act, e = ap.exchange()
+                act, e = ap.exchange(t)
                 roll_cmd, pitch_cmd = (e.roll_cmd, e.pitch_cmd) if e is not None else (math.nan, math.nan)
                 # Kart devrede değilse (command henüz ulaşmadı) yüzeyleri nötr
                 # yollar; o kumandayı FG'ye iletmeyiz. Zaman aşımında da son
                 # geçerli kumanda korunur (Karar 6).
+                cmd = None
                 if act is not None and ap.card_engaged:
-                    ctl = (act.aileron, act.elevator, act.rudder, act.throttle)
-                if engaged:
-                    fg.send_controls(*ctl)
-            elif engaged:
+                    cmd = (act.aileron, act.elevator, act.rudder, act.throttle)
+            if cmd is not None:
                 ctl = cmd
+            elif engaged and ap.failsafe(t):
+                # Kart yok: kumanda tezgâhta (otopilotun değil). duz: emniyet
+                # pilotu kanatları düzler; spiral: kontrolsüz uçağın kötü hâli,
+                # aileron sabit. Elevator ve gaz son değerinde.
+                ail = args.spiral_ail if args.kopma_davranis == "spiral" else 0.0
+                ctl = (ail, ctl[1], 0.0, ctl[3])
+            if engaged:
                 fg.send_controls(*ctl)
 
             # Senaryo: hedefler ve devreye alma (kestirim yoksa — telemetri
@@ -334,7 +480,29 @@ def main():
                 tgt[1] = (tgt[1] + math.radians(30)) % (2 * math.pi)
                 hdg_step_done = True
                 print(f"  t={t:6.1f} s  heading adimi: hedef {math.degrees(tgt[1]):.0f}°")
+            # Motor koruması: devredeyken gaz tamda ve hız düşükse motor güç
+            # vermiyor (LTAC karışım tuzağı); prova geçersiz olur. 5 s'de bir uyarır.
+            if engaged and ctl[3] > 0.95 and tr.airspeed < LOW_SPEED_MS and t >= warn_t:
+                warn_t = t + 5.0
+                print(f"\n  !!!!! t={t:6.1f} s  MOTOR GUC VERMIYOR: gaz {ctl[3]:.2f}, hiz {tr.airspeed:.1f} m/s "
+                      f"— provayi durdur (q), FG'yi yeniden ac !!!!!\n")
             ap.set_targets(*tgt, engaged=engaged)
+
+            # Kart kaybından toparlanma (ekrana; aynı ölçüt raporda kayıttan).
+            if ap.events and "t_engage" in ap.events[-1] and "t_rec" not in ap.events[-1]:
+                ev = ap.events[-1]
+                if e is not None and ap.card_engaged and recovered(e, tgt):
+                    ev.setdefault("t_hold", t)
+                    if t - ev["t_hold"] >= RECOVER_HOLD_S:
+                        ev["t_rec"] = ev["t_hold"]
+                        print(f"  t={t:6.1f} s  TOPARLANDI: devreye giristen {ev['t_rec'] - ev['t_engage']:.1f} s, "
+                              f"kopmadan {ev['t_rec'] - ev['t_cut']:.1f} s sonra")
+                else:
+                    ev.pop("t_hold", None)
+                if "t_engage" in ev and not ev.get("said"):
+                    ev["said"] = True
+                    print(f"  t={t:6.1f} s  otopilot yeniden devrede (kesintiden onceki hedeflerle: "
+                          f"irtifa {tgt[0]:.0f} m, heading {math.degrees(tgt[1]):.0f}°)")
 
             card = (ap.ok, ap.rtt_ms, ap.comp_us, ap.rx_err) if args.hil else (-1, -1.0, -1.0, -1)
             est = est_values(e, roll_cmd, pitch_cmd)
@@ -343,12 +511,13 @@ def main():
                          tr.lat_deg, tr.lon_deg, tr.alt_m, m.gps_lat_e7 * 1e-7, m.gps_lon_e7 * 1e-7, m.gps_alt_m,
                          *np.degrees(tr.euler), tr.airspeed, *card,
                          m.imu_t_us, m.mag_t_us, m.baro_t_us, m.pitot_t_us, m.gps_t_us, m.valid,
-                         *est[:9], *ctl, *est[9:], *tgt, int(engaged), fault])
+                         *est[:9], *ctl, *est[9:], *tgt, int(engaged), fault,
+                         ap.state])
 
             if mav is not None:
                 t_mav = time.perf_counter()
                 rates = None if e is None else [m.gyro[i] - e.gyro_bias[i] for i in range(3)]
-                mav.update(tick, e, rates, m, ctl[3], engaged)
+                mav.update(tick, e, rates, m, ctl[3], engaged and ap.state == LINK_OK)
                 mav_us.append((time.perf_counter() - t_mav) * 1e6)
 
             if tick % 2 == 0:
@@ -360,8 +529,14 @@ def main():
                     "ias": [tr.airspeed, math.sqrt(max(m.pitot_pa, 0.0) * 2 / RHO0)],
                     "roll": math.degrees(tr.euler[0]), "pitch": math.degrees(tr.euler[1]),
                     "ok": card[0], "rtt": card[1], "comp": card[2],
-                    "lost": ap.link.timeouts if args.hil else 0, "skipped": skipped, "seed": args.seed,
+                    "lost": ap.link.timeouts if args.hil else 0, "link": ap.state, "skipped": skipped, "seed": args.seed,
                 }).encode(), TELEM_ADDR)
+            if reminders and t >= reminders[0]:
+                reminders.pop(0)
+                import winsound
+                winsound.MessageBeep()  # bloklamaz
+                print(f"\n  ===== t={t:6.1f} s  SIMDI: KABLOYU CEK (birkac s sonra geri tak) "
+                      f"ya da RESET tusuna bas =====\n")
             tick += 1
             if tick % 25 == 0 and msvcrt.kbhit():
                 key = msvcrt.getwch().lower()
@@ -388,10 +563,10 @@ def main():
             ap.close()
 
     if rows:
-        report(rows, args, skipped, stale_ticks, ap if args.hil else None)
+        report(rows, args, skipped, stale_ticks, ap if args.hil else None, ap.events)
 
 
-def report(rows, args, skipped, stale_ticks, hil=None):
+def report(rows, args, skipped, stale_ticks, hil=None, events=()):
     mode = "hil" if hil else "sil"
     data_dir = os.path.join(REPO, "data", mode)
     os.makedirs(data_dir, exist_ok=True)
@@ -415,8 +590,63 @@ def report(rows, args, skipped, stale_ticks, hil=None):
             print(f"  gidis-donus medyan {np.median(r):.2f} / p99 {np.percentile(r, 99):.2f} / max {r.max():.2f} ms")
             print(f"  kart hesap (cerceve tamam -> aktuator hazir) medyan {np.median(cu):.1f} / "
                   f"max {cu.max():.1f} us")
+    if events:
+        outage_report(a, events, base + "_kesinti.txt")
     plot(a, args.seed, base + ".png", mode, args.ariza_bias_dps)
     print(f"kayit: {os.path.relpath(base, REPO)}.csv / .png")
+
+
+def outage_report(a, events, path):
+    """Kart kaybı başına: kesinti, yeniden hizalama, toparlanma süreleri ve
+    kesinti boyunca GERÇEK durumun (FlightGear) hedeften en büyük sapması."""
+    c = {k: i for i, k in enumerate(COLS)}
+    t = a[:, c["tick"]] * PERIOD_S
+    true_alt = isa_altitude(a[:, c["baro_true_pa"]])
+    lines = [f"Kart kaybi: {len(events)} olay. Toparlanma olcutu (kestirime gore, hedefe): "
+             f"|irtifa| < {RECOVER_ALT_M} m, |heading| < {RECOVER_HDG_DEG}°, |roll| < {RECOVER_ROLL_DEG}°, "
+             f"{RECOVER_HOLD_S} s kesintisiz. Emniyet pilotu {FAILSAFE_S} s sonra."]
+    for i, ev in enumerate(events, 1):
+        t_cut = ev["t_cut"]
+        t_end = ev.get("t_rec", ev.get("t_engage", t[-1]))
+        w = (t >= t_cut) & (t <= t_end)
+        # Hedef kestirim çerçevesinde (basınç irtifası); gerçek basınç irtifasıyla
+        # kıyaslamak aynı çerçeve. Heading için gerçek-hedef farkına ~5° mag artığı da girer.
+        tgt_alt = a[w, c["tgt_alt"]]
+        d_alt = true_alt[w] - tgt_alt
+        hdg = np.array([hdg_err_deg(math.radians(h), g) for h, g in zip(a[w, c["heading"]], a[w, c["tgt_hdg"]])])
+        roll = a[w, c["roll"]]
+
+        def fmt(k, ref):
+            return f"{ev[k] - ref:5.1f} s" if k in ev else "  yok"
+        lines.append(
+            f"  {i}. kopma t={t_cut:.1f} s | kart geri: +{fmt('t_back', t_cut)} | yeniden devrede: +{fmt('t_engage', t_cut)}"
+            f" | toparlandi: +{fmt('t_rec', t_cut)}"
+            + (f" (devreden {ev['t_rec'] - ev['t_engage']:.1f} s)" if "t_rec" in ev else ""))
+        if "t_engage" in ev:
+            we = (t >= ev["t_engage"]) & (t <= t_end)
+            if we.any() and (np.ptp(a[we, c["tgt_alt"]]) > 0 or np.ptp(a[we, c["tgt_hdg"]]) > 0):
+                lines.append("     DIKKAT: toparlanma penceresine senaryo adimi dustu; sure ve sapma "
+                             "kart kaybindan degil adimdan da geliyor")
+        if w.any():
+            lines.append(f"     kopmadan toparlanmaya gercek sapma: irtifa {d_alt.min():+.1f}…{d_alt.max():+.1f} m, "
+                         f"heading en fazla {np.abs(hdg).max():.1f}°, yatis {roll.min():+.1f}…{roll.max():+.1f}°")
+        if "t_engage" in ev:
+            # Devralma anındaki hâl ve dalıştan çıkış: devralmadan sonraki en alçak
+            # nokta (kontrol geri geldikten sonra irtifa kaybının durduğu an).
+            k = int(np.argmax(t >= ev["t_engage"]))
+            we = (t >= ev["t_engage"]) & (t <= ev.get("t_rec", t[-1]))
+            j = np.flatnonzero(we)[np.argmin(true_alt[we])]
+            lines.append(
+                f"     devralma aninda gercek: yatis {a[k, c['roll']]:+.1f}°, burun {a[k, c['pitch']]:+.1f}°, "
+                f"irtifa {true_alt[k] - a[k, c['tgt_alt']]:+.1f} m, hiz {a[k, c['airspeed']]:.1f} m/s | "
+                f"kestirim hatasi yatis {math.degrees(a[k, c['est_roll']]) - a[k, c['roll']]:+.1f}°, "
+                f"burun {math.degrees(a[k, c['est_pitch']]) - a[k, c['pitch']]:+.1f}°")
+            lines.append(f"     dalistan cikis: en alcak nokta hedefin {true_alt[j] - a[j, c['tgt_alt']]:+.1f} m, "
+                         f"devralmadan {t[j] - ev['t_engage']:.1f} s sonra")
+    txt = "\n".join(lines)
+    print(txt)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(txt + "\n")
 
 
 def plot(a, seed, png_path, mode="sil", bias_dps=GYRO_FAULT_DPS):
@@ -497,6 +727,15 @@ def plot(a, seed, png_path, mode="sil", bias_dps=GYRO_FAULT_DPS):
                 else:
                     x.axvline(t[k0], color="#c53030", lw=1.4, ls="-.",
                               label=f"ariza: roll gyro {bias_dps:+.0f} °/s bias" if first else None)
+    # Kart kaybı: kopuk (kırmızı) ve yeniden hizalama (sarı) bantları.
+    link = a[:, c["link"]].astype(int)
+    for state, color, name in ((LINK_DOWN, "#e53e3e", "kart kopuk"), (LINK_ALIGN, "#d69e2e", "kart yeniden hizalaniyor")):
+        on = np.r_[False, link == state, False]
+        edges = np.flatnonzero(np.diff(on.astype(int)))
+        for i, (k0, k1) in enumerate(zip(edges[::2], edges[1::2])):
+            for x in ax:
+                x.axvspan(t[k0], t[k1 - 1], color=color, alpha=0.18,
+                          label=name if i == 0 and x is ax[0] else None)
     for x in ax:
         x.grid(alpha=0.3)
         x.legend(loc="best", fontsize=9)
