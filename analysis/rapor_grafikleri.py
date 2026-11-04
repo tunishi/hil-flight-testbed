@@ -119,11 +119,11 @@ def step_figure():
 
 
 def card_loss_figure():
-    c = load("data/hil/hil_seed42_20261104_144304.csv")
+    c = load("data/hil/hil_seed42_20261104_155255.csv")
     t = c["t_wall"]
     link = c["link"]
     ref = np.degrees(c["tgt_hdg"])
-    fig, ax = plt.subplots(3, 1, figsize=(7.2, 6.2), sharex=True, constrained_layout=True)
+    fig, ax = plt.subplots(4, 1, figsize=(7.2, 6.5), sharex=True, constrained_layout=True)
     alpha = {0: (DOWN_C, 0.18, "kart kopuk (kumanda tezgâhta)"), 2: (ALIGN_C, 0.25, "kart geri geldi, filtre hizalanıyor")}
     for x in ax:
         for state, (col, al, name) in alpha.items():
@@ -143,7 +143,11 @@ def card_loss_figure():
     ax[2].plot(t[m], ref[m], color=TGT_C, lw=1.4, ls=(0, (4, 3)))
     ax[2].plot(t, unwrap_near(c["heading"], ref), color=TRUE_C, lw=1.8)
     ax[2].set_ylabel("heading [°]")
-    ax[2].set_xlabel("zaman [s]")
+    ax[3].plot(t, c["thr"], color=CMD_C, lw=1.3, label="gaz")
+    ax[3].plot(t, c["ail"], color=TGT_C, lw=0.9, label="aileron")
+    ax[3].set_ylabel("kumanda")
+    ax[3].legend(handles=ax[3].get_lines(), loc="lower right", ncol=2, fontsize=9.5)
+    ax[3].set_xlabel("zaman [s]")
     fig.savefig(os.path.join(OUT, "kart_kaybi.png"), dpi=200)
     plt.close(fig)
 
