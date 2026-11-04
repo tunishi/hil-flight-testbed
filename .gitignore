@@ -51,3 +51,7 @@ drl/runs/film/*/liste.txt
 drl/fgvideo-*.mp4
 # Eğitim konsol çıktıları (sonuçlar README'de)
 drl/runs/log_*.txt
+
+# Gösteri yedek videoları (büyük) ve okulun örnek rapor klasörü
+data/demo/
+vize_ornek_rapor/

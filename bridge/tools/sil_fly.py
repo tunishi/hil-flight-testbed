@@ -40,6 +40,7 @@ Bitirmek için pencerede q. Canlı grafik: python bridge/tools/live_view.py
 """
 import argparse
 import csv
+import ctypes
 import gc
 import json
 import math
@@ -47,6 +48,7 @@ import msvcrt
 import os
 import signal
 import socket
+import threading
 import sys
 import time
 from datetime import datetime
@@ -114,6 +116,116 @@ RECOVER_ALT_M, RECOVER_HDG_DEG, RECOVER_ROLL_DEG, RECOVER_HOLD_S = 3.0, 3.0, 5.0
 # özelliğe (current-engine/mixture) yazılır.
 MIXTURE = 0.6
 MIN_FULL_RPM = 1800
+
+
+class PreLevel(threading.Thread):
+    """Otopilot devreye girene kadar kanatları düz, burnu hafif yukarı tutar.
+
+    Otopilot değil, test tezgâhı. Bu olmadan motor hazırlığında uçak kumandasız
+    gidiyordu: devreye girişte yatış 46°, hız 35 m/s, burun ~100° dönmüş
+    (2026-11-04 provası). Gaz tam: motor tam gaz denemesi telnet'ten değil bu
+    paketlerden gaz görür, FlightGear girişi tüm kumandaları birlikte yazar."""
+
+    def __init__(self, fg):
+        super().__init__(daemon=True)
+        self.fg = fg
+        self.running = True
+
+    def run(self):
+        while self.running:
+            st = self.fg.latest()
+            if st is not None:
+                self.fg.send_controls(*level_cmd(truth_from_fg(st)))
+            time.sleep(0.02)
+
+    def stop(self):
+        self.running = False
+        self.join(timeout=1.0)
+
+
+def level_cmd(tr):
+    """(aileron, elevator, rudder, gaz): tezgâhın kanat düzleyicisi. Kazançlar cascade.c
+    ile aynı mertebede. Aileron + sağa yatış, elevator + burun aşağı."""
+    roll, pitch = tr.euler[0], tr.euler[1]
+    p, q = tr.gyro[0], tr.gyro[1]
+    ail = max(-0.5, min(0.5, 3.0 * (0.0 - roll) - 1.5 * p))
+    ele = max(-0.5, min(0.5, -(3.0 * (LEVEL_PITCH - pitch) - 2.0 * q)))
+    return ail, ele, 0.0, 1.0
+
+
+RESET_CMD = b"run reset" + bytes([13, 10])
+CONSOLE_TITLE = "HIL UCUS"
+LEVEL_PITCH = math.radians(2.0)
+
+
+def fg_reset(view):
+    """FlightGear'ı yeniden açmadan başlangıç noktasına döndürür (fgcommand reset).
+
+    Havada açılan uçak motorsuz süzülür ve birkaç dakikada yere iner
+    (2026-11-04 provası: 5 dk bekleyince tekerlekler yerdeydi, uçuş hiç
+    olmadı). Reset telnet bağlantısını koparır; hazır olana kadar yeniden
+    bağlanılır. view: uçuşta görünüm numarası (2 = takip kamerası), geçiş donma
+    yaptığı için kayıttan önce."""
+    sys.path.insert(0, os.path.join(REPO, "flightgear"))
+    import engine_start
+    print("FlightGear sifirlaniyor...")
+    s = engine_start.connect()
+    engine_start.read_all(s, wait=0.5)
+    # Yeni açılmışsa önce yüklenmesini bekle; yüklenirken reset de bağlantıyı koparıyor.
+    engine_start.wait_until_ready(s, min_sim_seconds=5)
+    s.sendall(RESET_CMD)
+    s.close()
+    time.sleep(3)
+    # Reset telnet sunucusunu da yeniden başlatıyor: bağlantı kurulup birkaç saniye
+    # sonra kopabiliyor (2026-11-04, ConnectionResetError). İki sağlıklı cevap iste.
+    t0 = time.time()
+    good = 0
+    while good < 2:
+        if time.time() - t0 > 90:
+            raise RuntimeError("FlightGear reset sonrasi hazir olmadi")
+        try:
+            s = engine_start.connect()
+            engine_start.read_all(s, wait=0.5)
+            alt = engine_start.value_of(engine_start.cmd(s, "get /position/altitude-agl-ft")) or 0.0
+            ready = "true" in engine_start.cmd(s, "get /sim/fdm-initialized") and alt > 500
+            if ready and good == 1 and view is not None:
+                engine_start.cmd(s, f"set /sim/current-view/view-number {view}")
+            s.close()
+            good = good + 1 if ready else 0
+        except OSError:
+            good = 0
+        time.sleep(1.5)
+    # Reset'ten hemen sonra autostart tutmuyor (Nasal yeniden yükleniyor; ilk deneme
+    # boşa gidip uçak ~200 m kaybediyordu, 2026-11-04).
+    time.sleep(5)
+    if view is not None:
+        # Reset görünümü geri alabiliyor; motor çalışmadan önce kesinleştir. Geçiş donma
+        # yapıyor (dış model yükleniyor), uçuş başlamadan bitmiş olsun.
+        s = engine_start.connect()
+        engine_start.read_all(s, wait=0.3)
+        engine_start.cmd(s, f"set /sim/current-view/view-number {view}")
+        s.close()
+        time.sleep(2)
+    print(f"  hazir ({time.time() - t0:.0f} s)")
+
+
+def minimize_console():
+    """Gösteride uçuş konsolunu indirir. Konsol Windows Terminal'de olabildiği için
+    GetConsoleWindow işe yaramıyor; pencere başlıkla bulunur (demo_ucus.bat koyar)."""
+    user32 = ctypes.windll.user32
+    found = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    def cb(h, _):
+        buf = ctypes.create_unicode_buffer(256)
+        user32.GetWindowTextW(h, buf, 256)
+        if buf.value.startswith(CONSOLE_TITLE):
+            found.append(h)
+        return True
+
+    user32.EnumWindows(cb, None)
+    for h in found:
+        user32.ShowWindow(ctypes.c_void_p(h), 6)   # SW_MINIMIZE
 
 
 def start_engine():
@@ -344,11 +456,25 @@ def main():
     ap_.add_argument("--kopma-davranis", choices=("duz", "spiral"), default="duz",
                      help="kart yokken tezgah: duz = kanatlari duzler, spiral = aileron sabit, ucak spirale girer")
     ap_.add_argument("--spiral-ail", type=float, default=0.3, help="spiral davranisinda sabit aileron (-1..1)")
+    ap_.add_argument("--fg-reset", action="store_true",
+                     help="ucustan once FlightGear'i baslangica dondur (yeniden acmadan)")
+    ap_.add_argument("--gorunum", type=int, default=None, help="--fg-reset ile: FlightGear gorunum numarasi (2 = takip)")
+    ap_.add_argument("--hazirlikta-duzle", action="store_true",
+                     help="otopilot devreye girene kadar tezgah kanatlari duz tutar")
+    ap_.add_argument("--konsol-kucult", action="store_true",
+                     help="ucus baslayinca bu konsolu simge durumuna al (gosteri; q icin geri ac)")
     ap_.add_argument("--motor-yok", action="store_true", help="motoru calistirma (zaten calisiyorsa)")
     ap_.add_argument("--mavlink-yok", action="store_true",
                      help="QGroundControl'e MAVLink yayinlama (varsayilan: UDP 14550'ye yayinlar)")
     args = ap_.parse_args()
 
+    fg = FgLink()
+    if args.fg_reset:
+        fg_reset(args.gorunum)
+    level = None
+    if args.hazirlikta_duzle:
+        level = PreLevel(fg)
+        level.start()
     if not args.motor_yok:
         start_engine()
 
@@ -378,11 +504,14 @@ def main():
     fault = 0
     warn_t = 0.0
     reminders = sorted(float(x) for x in args.hatirlat.split(",") if x.strip())
-    fg = FgLink()
     try:
+        if level is not None:
+            level.stop()
         st = wait_fg(fg)
         print(f"Ucus basliyor. seed={args.seed}. Ilk {align_s:.0f} s filtre hizalaniyor, otopilot kapali. "
               f"Bitirmek icin bu pencerede q. Ariza: b = gyro bias, g = GPS kaybi.")
+        if args.konsol_kucult:
+            minimize_console()
         gc.disable()
         t0 = time.perf_counter()
         next_t = t0 + PERIOD_S
@@ -462,6 +591,8 @@ def main():
                 ctl = (ail, ctl[1], 0.0, ctl[3])
             if engaged:
                 fg.send_controls(*ctl)
+            elif level is not None:
+                fg.send_controls(*level_cmd(tr))
 
             # Senaryo: hedefler ve devreye alma (kestirim yoksa — telemetri
             # kayıp — bu tik atlanır).
@@ -530,6 +661,13 @@ def main():
                     "roll": math.degrees(tr.euler[0]), "pitch": math.degrees(tr.euler[1]),
                     "ok": card[0], "rtt": card[1], "comp": card[2],
                     "lost": ap.link.timeouts if args.hil else 0, "link": ap.state, "skipped": skipped, "seed": args.seed,
+                    # demo_view: gerçek ↔ kestirim ↔ hedef, kumanda (SI; açılar derece)
+                    "hdg": math.degrees(tr.euler[2]),
+                    "est": [math.degrees(est[0]), math.degrees(est[1]), math.degrees(est[2]), est[3], est[5]],
+                    "roll_cmd": math.degrees(est[9]),
+                    "tgt": [tgt[0], math.degrees(tgt[1]), tgt[2]],
+                    "ctl": list(ctl), "engaged": bool(engaged), "hil": bool(args.hil),
+                    "fg_frozen": stale_ticks, "kablo": reminders[0] if reminders else None,
                 }).encode(), TELEM_ADDR)
             if reminders and t >= reminders[0]:
                 reminders.pop(0)
@@ -551,6 +689,9 @@ def main():
     finally:
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         gc.enable()
+        # Canlı pencereye "uçuş bitti". Süre aşımıyla anlaşılmaz: FG donmasında da yayın kesiliyor.
+        recs = [ev["t_rec"] - ev["t_cut"] for ev in ap.events if "t_rec" in ev]
+        telem.sendto(json.dumps({"bitti": True, "toparlanma": recs}).encode(), TELEM_ADDR)
         # Bırakırken yüzeyleri nötrle, gazı koru: uçak düz süzülsün.
         fg.send_controls(0.0, 0.0, 0.0, ctl[3])
         fg.close()

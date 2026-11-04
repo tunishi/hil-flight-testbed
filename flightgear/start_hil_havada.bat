@@ -12,6 +12,8 @@ REM
 REM  Motor havada calismaz baslar; bridge/tools/sil_fly.py telnet uzerinden
 REM  c172p.autostart() cagirarak calistirir. Yoksa ucak suzulur.
 REM
+REM  Irtifa 5800 ft (~1770 m): 6500 ft'te ince havada motor zayif, kurtarma sonrasi
+REM  tirmanista hiz 28,6 m/s'ye dustu (2026-11-04). Asagidaki 6500 ft notu eski deger.
 REM  Yer: LTAC referans noktasi (40.1281N 32.9951E, meydan ~953 m). 6500 ft =
 REM  ~1980 m MSL, meydanin ~1000 m ustu; doguya 160 s'lik ucus (~7 km) bolgedeki
 REM  tepeleri rahat asar. --airport yerine lat/lon: --airport pist yonunu
@@ -40,7 +42,7 @@ if not exist %FGFS_EXE% (
   --aircraft=c172p ^
   --lat=40.1281 ^
   --lon=32.9951 ^
-  --altitude=6500 ^
+  --altitude=5800 ^
   --vc=95 ^
   --heading=90 ^
   --in-air ^
@@ -49,6 +51,7 @@ if not exist %FGFS_EXE% (
   --disable-real-weather-fetch ^
   --metar="LTAC 261200Z 00000KT 9999 SKC 09/M03 Q1013" ^
   --disable-terrasync ^
+  --prop:/sim/current-view/view-number=2 ^
   --telnet=5500 ^
   --generic=socket,out,100,127.0.0.1,5500,udp,hil_sensor_out ^
   --generic=socket,in,100,,5501,udp,hil_ctrl_in
