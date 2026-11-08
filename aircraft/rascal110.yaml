@@ -1,0 +1,78 @@
+# Rascal 110 (Sig Mfg R/C, FlightGear fgaddon "Rascal110-JSBSim").
+#
+# 2,8 m kanat (9,17 ft), kanat alanı 10,57 ft² (~0,98 m²), boş 13 lb (~6 kg),
+# kuyruk tekerlekli (±20°). Motor JSBSim'de ELEKTRİK (2,2 kW; dosya adı
+# Zenoah G-26A olsa da): karışım, magneto, marş yok. Uçağın kendi yardım
+# sayfası: seyir 60 kt (~31 m/s), Vne 85 kt (~44 m/s), Va 50 kt, stall 15 kt
+# (~7,7 m/s). Uçağın kendi otopilotu (110-autopilot.xml, aura.nas) varsayılan
+# kapalı, kumandalarımıza dokunmuyor.
+#
+# DURUM: ilk tahmin. Değerler SIL'de ölçülerek güncellenecek; her değişikliğin
+# yanına kaynağını (kayıt adı) yaz.
+
+name: rascal110
+
+fg:
+  aircraft: Rascal110-JSBSim
+  aircraft_dir: %USERPROFILE%\FlightGear\Downloads\Aircraft\org.flightgear.fgaddon.stable_2024\Aircraft
+  vc_kt: 50
+  altitude_ft: 5800
+  # Kamera (FG açılışında --prop). Varsayılan takip kamerası 25 m arkada, 5 m
+  # yukarıda (c172p ölçeği); 2,8 m'lik uçak nokta gibi kalıyor. İç görünüm
+  # gövdenin içinde, kanat altı ve kabin çerçevesi kapatıyor -> kanat üstü FPV.
+  # Görünüm ayarları görünüme geçerken current-view'a kopyalanır; sonradan
+  # telnet'ten config yazmak açık görünümü değiştirmez (2026-11-08 denemesi).
+  props:
+    /sim/chase-distance-m: -9          # takip (görünüm 2): 9 m arkada
+    /sim/view[2]/config/y-offset-m: 1.5
+    /sim/view[0]/config/y-offset-m: 0.45   # iç görünüm (0): gövde üstü, kanat önü
+    /sim/view[0]/config/z-offset-m: 1.3
+    /sim/view[0]/config/pitch-offset-deg: -6
+    /sim/view[0]/config/default-field-of-view-deg: 75
+
+engine:
+  start: electric
+  # Tam gazda ~7150 rpm (JSBSim'in running bayrağı elektrik motorunda false kalıyor,
+  # devir esas). Gaz 0,3 -> ~4870 rpm.
+  min_full_rpm: 6000
+
+# Düz uçuş (5800 ft LTAC, kanat düz, vz ~0, 2026-11-08 keşif koşusu):
+#   gaz 1,0 -> 33,7 m/s | 0,8 -> 31,7 | 0,6 -> 29,1 | 0,45 -> 26,8 | 0,3 -> 23,9
+#   0,2 -> 21,4 | 0,12 -> 18,5 | 0,06 -> 15,3 (vz -0,24) | 0 -> 12,4 (vz -0,86,
+#   elevator -0,54, sınıra yakın). Sürdürülebilir en düşük düz uçuş ~15 m/s.
+flight:
+  airspeed: 25.0       # Va (50 kt) civarı; Vne 44 m/s'ye ve 15 m/s'ye rahat pay
+  low_speed_warn: 12.0
+
+bench:
+  level_roll_kp: 3.0
+  level_p_kd: 1.5
+  level_pitch_kp: 3.0
+  level_q_kd: 2.0
+  level_pitch_deg: -1.0  # Rascal düz uçuşta ~-1° pitch (keşif koşusu); c172p 2°
+  level_max: 0.5
+  spiral_ail: 0.12
+
+ap_config:
+  p_kp: 1.5
+  p_ki: 0.5
+  q_kp: 2.0
+  q_ki: 1.5
+  r_kp: 1.0
+  roll_kp: 2.0
+  pitch_kp: 1.5
+  p_max_deg: 30.0
+  q_max_deg: 15.0
+  hdg_kp: 1.0
+  roll_max_deg: 25.0
+  alt_kp: 0.15
+  vz_max: 2.5
+  vz_kp: 0.036        # c172p 0,02 x 45/25: aynı yol açısı daha az dikey hız eder (halka kazancı ~V)
+  vz_ki: 0.0144
+  pitch_min_deg: -8.0
+  pitch_max_deg: 12.0
+  spd_kp: 0.05
+  spd_ki: 0.01
+  thr_trim: 0.37      # 25 m/s düz uçuş (yukarıdaki tablo, ara değer)
+  v_min: 15.0
+  vmin_k: 1.0

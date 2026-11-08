@@ -25,6 +25,14 @@ env.Append(LINKFLAGS=["-mfpu=fpv4-sp-d16", "-mfloat-abi=hard"])
 python = shutil.which("python") or sys.executable
 subprocess.check_call([python, os.path.join(repo, "icd", "generate.py")])
 
+# --- 1b. Uçak ayarı ---
+# Kartın kazançları SIL'inkiyle aynı dosyadan: aircraft/<ad>.yaml ->
+# aircraft/generated/aircraft_cfg.h. Hangi uçak: platformio.ini custom_aircraft.
+aircraft = env.GetProjectOption("custom_aircraft")
+subprocess.check_call([python, os.path.join(repo, "aircraft", "generate.py"), aircraft])
+env.Append(CPPPATH=[os.path.join(repo, "aircraft", "generated")])
+print(f"Firmware ucagi: {aircraft}")
+
 # --- 2. Ortak kaynaklar ---
 icd_c = os.path.join(repo, "icd", "c")
 icd_gen = os.path.join(repo, "icd", "generated")

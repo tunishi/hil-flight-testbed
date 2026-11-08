@@ -58,8 +58,9 @@ import numpy as np
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, REPO)
 
+import aircraft  # noqa: E402
 import icd  # noqa: E402
-from autopilot.sil import Autopilot, default_config, sensors_from_icd  # noqa: E402
+from autopilot.sil import Autopilot, sensors_from_icd  # noqa: E402
 from bridge.fg_link import FgLink  # noqa: E402
 from bridge.sensors import TICK_HZ, SensorSuite  # noqa: E402
 from bridge.tools.chain_demo import COLS as CHAIN_COLS, MCU_HZ, RHO0, TELEM_ADDR, wait_fg  # noqa: E402
@@ -100,22 +101,15 @@ GPS_LOST_S = 10.0
 # kanatları düzler; daha kısa aksaklıklarda son kumanda korunur (Karar 6).
 FAILSAFE_S = 0.5
 RECONNECT_EVERY_S = 0.3   # kopukken kart bu aralıkla aranır
-LOW_SPEED_MS = 30.0       # devredeyken gaz tamda ve hız bunun altındaysa motor uyarısı
 LINK_DOWN, LINK_OK, LINK_ALIGN = 0, 1, 2
 # Toparlanma ölçütü (otopilotun kendi kestirimine göre, hedefe): bu kadar süre
 # kesintisiz sağlanınca "toparlandı".
 RECOVER_ALT_M, RECOVER_HDG_DEG, RECOVER_ROLL_DEG, RECOVER_HOLD_S = 3.0, 3.0, 5.0, 3.0
 
 
-# Motor çalıştıktan sonra karışım bu değere sabitlenir. c172p.autostart()
-# karışımı JSBSim'in auto-mixture değerine göre fakirleştiriyor; LTAC'ta bu
-# 0,27 çıkıyor ve tam gazda motoru durduruyor (2026-10-26 provası: gaz 1,0'da
-# hız 24 m/s). LTAC üstü ~5000-6500 ft'te tam gaz taraması: 0,27 ve 1,0
-# duruyor, 0,4 ~2500, 0,6 ~2570, 0,8 ~2250 rpm. Autostart marşı 5 s devrede
-# tutar; karışım marş bırakıldıktan sonra, autostart'ın kendi yazdığı
-# özelliğe (current-engine/mixture) yazılır.
-MIXTURE = 0.6
-MIN_FULL_RPM = 1800
+# Uçağa özel her şey (motor çalıştırma, hedef hız, tezgâhın kanat düzleyicisi,
+# otopilot kazançları) aircraft/<ad>.yaml'da; main() --ucak ile yükler.
+AC = None
 
 
 class PreLevel(threading.Thread):
@@ -144,18 +138,12 @@ class PreLevel(threading.Thread):
 
 
 def level_cmd(tr):
-    """(aileron, elevator, rudder, gaz): tezgâhın kanat düzleyicisi. Kazançlar cascade.c
-    ile aynı mertebede. Aileron + sağa yatış, elevator + burun aşağı."""
-    roll, pitch = tr.euler[0], tr.euler[1]
-    p, q = tr.gyro[0], tr.gyro[1]
-    ail = max(-0.5, min(0.5, 3.0 * (0.0 - roll) - 1.5 * p))
-    ele = max(-0.5, min(0.5, -(3.0 * (LEVEL_PITCH - pitch) - 2.0 * q)))
-    return ail, ele, 0.0, 1.0
+    """(aileron, elevator, rudder, gaz): tezgâhın kanat düzleyicisi (aircraft/<ad>.yaml bench)."""
+    return AC.level_cmd(tr.euler[0], tr.euler[1], tr.gyro[0], tr.gyro[1])
 
 
 RESET_CMD = b"run reset" + bytes([13, 10])
 CONSOLE_TITLE = "HIL UCUS"
-LEVEL_PITCH = math.radians(2.0)
 
 
 def fg_reset(view):
@@ -198,15 +186,42 @@ def fg_reset(view):
     # Reset'ten hemen sonra autostart tutmuyor (Nasal yeniden yükleniyor; ilk deneme
     # boşa gidip uçak ~200 m kaybediyordu, 2026-11-04).
     time.sleep(5)
-    if view is not None:
+    # Reset uçağın set dosyasını yeniden yükler: açılışta --prop ile verilen
+    # uçağa özel ayarlar (ör. Rascal'ın iç görünüm kamerası) geri döner. Yeniden
+    # yaz; görünüm ayarı görünüme geçerken kopyalandığı için aşağıdaki görünüm
+    # seçiminden ÖNCE.
+    props = (AC.fg.get("props") or {}) if AC is not None else {}
+    if props or view is not None:
         # Reset görünümü geri alabiliyor; motor çalışmadan önce kesinleştir. Geçiş donma
         # yapıyor (dış model yükleniyor), uçuş başlamadan bitmiş olsun.
         s = engine_start.connect()
         engine_start.read_all(s, wait=0.3)
-        engine_start.cmd(s, f"set /sim/current-view/view-number {view}")
+        for k, v in props.items():
+            engine_start.cmd(s, f"set {k} {v}")
+        if view is not None:
+            engine_start.cmd(s, f"set /sim/current-view/view-number {view}")
+            # Reset'ten sonra görünüm tanımı config'i yeniden okumuyor (2026-11-08:
+            # view[0] config 0,45 yazıldı, görünüme geçince yine -0,15). Seçilen
+            # görünümün ayarını açık görünüme doğrudan yaz. Elle başka görünüme
+            # geçilirse uçağın kendi varsayılanı gelir (takip görünümü etkilenmez).
+            time.sleep(0.5)
+            pre = f"/sim/view[{view}]/config/"
+            cur = {"default-field-of-view-deg": "field-of-view"}
+            for k, v in props.items():
+                if k.startswith(pre):
+                    name = k[len(pre):]
+                    engine_start.cmd(s, f"set /sim/current-view/{cur.get(name, name)} {v}")
         s.close()
         time.sleep(2)
     print(f"  hazir ({time.time() - t0:.0f} s)")
+
+
+def firmware_aircraft():
+    """firmware/platformio.ini'deki custom_aircraft (kartın derlendiği uçak)."""
+    import configparser
+    cp = configparser.ConfigParser(inline_comment_prefixes=(";",))
+    cp.read(os.path.join(REPO, "firmware", "platformio.ini"), encoding="utf-8")
+    return cp.get("env:blackpill_f411ce", "custom_aircraft").strip()
 
 
 def minimize_console():
@@ -229,33 +244,41 @@ def minimize_console():
 
 
 def start_engine():
+    """Motoru çalıştırır ve tam gazda güç verdiğini doğrular (uçağa göre, AC.engine)."""
     sys.path.insert(0, os.path.join(REPO, "flightgear"))
     import engine_start
-    print("Motor calistiriliyor (telnet; simulasyon 25 s'yi gecene kadar bekler)...")
+    eng = AC.engine
+    print(f"Motor calistiriliyor ({AC.name}, {eng['start']}; simulasyon 25 s'yi gecene kadar bekler)...")
     s = engine_start.connect()
     engine_start.read_all(s, wait=1.0)
     engine_start.wait_until_ready(s)
     ok = False
     for attempt in range(1, 4):
-        if engine_start.is_running(s):
-            print("  motor calisiyor")
-        else:
-            # c172p'nin kendi otomatik marşı (Nasal/c172p.nas autostart): pil,
-            # sigorta ve marşı uçağın kendi mantığıyla ayarlar; havada pervane
-            # durmuşken elle ayarlanan SETUP yolu çalışmadı (2026-10-23).
-            engine_start.cmd(s, "run nasal script=c172p.autostart()")
-            time.sleep(7)  # autostart marşı 5 s tutar, sonra bırakır
-            print(f"  autostart ({attempt}. deneme): "
-                  + ("calisiyor" if engine_start.is_running(s) else "calismadi"))
-        # Karışımı sabitle ve tam gazda dene: "running" tek başına yetmiyor,
-        # motor rölantide çalışıp tam gazda durabiliyor. Gaz 1,0'da bırakılır;
-        # otopilot devreye girince kendi gazını yollar.
-        engine_start.cmd(s, f"set /controls/engines/current-engine/mixture {MIXTURE}")
-        time.sleep(1)
+        if eng["start"] == "c172p_autostart":
+            if engine_start.is_running(s):
+                print("  motor calisiyor")
+            else:
+                # c172p'nin kendi otomatik marşı (Nasal/c172p.nas autostart): pil,
+                # sigorta ve marşı uçağın kendi mantığıyla ayarlar; havada pervane
+                # durmuşken elle ayarlanan SETUP yolu çalışmadı (2026-10-23).
+                engine_start.cmd(s, "run nasal script=c172p.autostart()")
+                time.sleep(7)  # autostart marşı 5 s tutar, sonra bırakır
+                print(f"  autostart ({attempt}. deneme): "
+                      + ("calisiyor" if engine_start.is_running(s) else "calismadi"))
+            # Karışımı sabitle (aircraft/c172p.yaml): autostart auto-mixture'a
+            # bağlıyor, LTAC'ta tam gazda motoru boğuyor. Karışım marş bırakıldıktan
+            # sonra autostart'ın kendi yazdığı özelliğe yazılır.
+            engine_start.cmd(s, f"set /controls/engines/current-engine/mixture {eng['mixture']}")
+            time.sleep(1)
+        elif eng["start"] != "electric":
+            raise SystemExit(f"bilinmeyen motor calistirma turu: {eng['start']}")
+        # Tam gazda dene: "running" tek başına yetmiyor (c172p rölantide çalışıp
+        # tam gazda durabiliyor). Elektrik motoru marşsız, gazla döner. Gaz 1,0'da
+        # bırakılır; otopilot devreye girince kendi gazını yollar.
         engine_start.cmd(s, "set /controls/engines/engine[0]/throttle 1.0")
         time.sleep(5)
         rpm = engine_start.value_of(engine_start.cmd(s, "get /engines/engine[0]/rpm")) or 0.0
-        ok = engine_start.is_running(s) and rpm >= MIN_FULL_RPM
+        ok = rpm >= eng["min_full_rpm"] and (eng["start"] == "electric" or engine_start.is_running(s))
         print(f"  tam gaz denemesi: {rpm:.0f} rpm")
         if ok:
             break
@@ -314,7 +337,7 @@ class SilCard(CardLoss):
 
     def __init__(self, windows):
         super().__init__()
-        self.ap = Autopilot()
+        self.ap = Autopilot(AC.ap_config())
         self.windows = windows   # [(başlangıç, süre)]
         self.engaged_sent = False
 
@@ -325,7 +348,7 @@ class SilCard(CardLoss):
         if self.state != LINK_DOWN and self._in_window(t):
             self._went_down(t)
         elif self.state == LINK_DOWN and not self._in_window(t):
-            self.ap = Autopilot()   # kart sıfırdan açıldı
+            self.ap = Autopilot(AC.ap_config())   # kart sıfırdan açıldı
             self.engaged_sent = False
             self._came_back(t, align_s, "SIL taklidi")
         self._maybe_engage(t, self.state != LINK_DOWN)
@@ -440,7 +463,9 @@ def main():
     ap_.add_argument("--port", help="kartin seri portu (verilmezse VID/PID ile bulunur)")
     ap_.add_argument("--sure", type=float, default=160.0, help="ucus suresi [s], 0 = q'ya kadar")
     ap_.add_argument("--seed", type=int, default=42)
-    ap_.add_argument("--hiz", type=float, default=45.0, help="hedef gosterge hava hizi [m/s]")
+    ap_.add_argument("--ucak", default=aircraft.DEFAULT, choices=aircraft.names(),
+                     help="ucak ayari: aircraft/<ad>.yaml (HIL'de firmware ayni ucakla derlenmis olmali)")
+    ap_.add_argument("--hiz", type=float, default=None, help="hedef gosterge hava hizi [m/s] (varsayilan: ucak dosyasi)")
     ap_.add_argument("--irtifa-adim", type=float, default=40.0, help="+50 m adiminin zamani [s], <0 kapali")
     ap_.add_argument("--heading-adim", type=float, default=100.0, help="+30 derece adiminin zamani [s], <0 kapali")
     ap_.add_argument("--ariza-bias", type=float, default=-1.0,
@@ -455,7 +480,8 @@ def main():
                      help="SIL: kart kaybi taklidi, baslangic:sure saniye (or. 70:5,150:1)")
     ap_.add_argument("--kopma-davranis", choices=("duz", "spiral"), default="duz",
                      help="kart yokken tezgah: duz = kanatlari duzler, spiral = aileron sabit, ucak spirale girer")
-    ap_.add_argument("--spiral-ail", type=float, default=0.3, help="spiral davranisinda sabit aileron (-1..1)")
+    ap_.add_argument("--spiral-ail", type=float, default=None,
+                     help="spiral davranisinda sabit aileron (-1..1) (varsayilan: ucak dosyasi)")
     ap_.add_argument("--fg-reset", action="store_true",
                      help="ucustan once FlightGear'i baslangica dondur (yeniden acmadan)")
     ap_.add_argument("--gorunum", type=int, default=None, help="--fg-reset ile: FlightGear gorunum numarasi (2 = takip)")
@@ -467,6 +493,21 @@ def main():
     ap_.add_argument("--mavlink-yok", action="store_true",
                      help="QGroundControl'e MAVLink yayinlama (varsayilan: UDP 14550'ye yayinlar)")
     args = ap_.parse_args()
+    global AC
+    AC = aircraft.load(args.ucak)
+    if args.hiz is None:
+        args.hiz = AC.flight["airspeed"]
+    if args.spiral_ail is None:
+        args.spiral_ail = AC.bench["spiral_ail"]
+    print(f"ucak: {AC.name} (aircraft/{AC.name}.yaml), hedef hiz {args.hiz:.0f} m/s")
+    if args.hil:
+        # Kart kazançlarını kendi derlemesinden alır; köprü uçağı ona söyleyemez.
+        # Kartın gerçekten ne yüklü olduğunu bilemeyiz ama derleme ayarı farklıysa
+        # neredeyse kesin yanlış uçağın kazançlarıyla uçuluyor.
+        fw = firmware_aircraft()
+        if fw != AC.name:
+            raise SystemExit(f"HATA: firmware/platformio.ini custom_aircraft = {fw}, ucus --ucak {AC.name}. "
+                             f"Birini degistir (firmware'i yeniden derleyip yukle).")
 
     fg = FgLink()
     if args.fg_reset:
@@ -479,8 +520,8 @@ def main():
         start_engine()
 
     suite = SensorSuite(args.seed)
-    # Kart da aynı varsayılan ayarla açılır (firmware: ap_default_config).
-    align_s = default_config().align_time + 1.0
+    # Kart da aynı ayarla açılır (firmware: ap_default_config + aircraft_config).
+    align_s = AC.ap_config().align_time + 1.0
     if args.hil:
         ap = HilAutopilot(args.port)
         print(f"kart: {ap.link.port} — otopilot KARTTA (HIL)")
@@ -613,7 +654,7 @@ def main():
                 print(f"  t={t:6.1f} s  heading adimi: hedef {math.degrees(tgt[1]):.0f}°")
             # Motor koruması: devredeyken gaz tamda ve hız düşükse motor güç
             # vermiyor (LTAC karışım tuzağı); prova geçersiz olur. 5 s'de bir uyarır.
-            if engaged and ctl[3] > 0.95 and tr.airspeed < LOW_SPEED_MS and t >= warn_t:
+            if engaged and ctl[3] > 0.95 and tr.airspeed < AC.flight["low_speed_warn"] and t >= warn_t:
                 warn_t = t + 5.0
                 print(f"\n  !!!!! t={t:6.1f} s  MOTOR GUC VERMIYOR: gaz {ctl[3]:.2f}, hiz {tr.airspeed:.1f} m/s "
                       f"— provayi durdur (q), FG'yi yeniden ac !!!!!\n")
@@ -714,7 +755,7 @@ def report(rows, args, skipped, stale_ticks, hil=None, events=()):
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     base = os.path.join(data_dir, f"{mode}_seed{args.seed}_{stamp}")
     with open(base + ".csv", "w", newline="") as f:
-        f.write(f"# seed={args.seed} tick_hz={TICK_HZ} mod={mode} hiz={args.hiz} "
+        f.write(f"# seed={args.seed} tick_hz={TICK_HZ} mod={mode} ucak={args.ucak} hiz={args.hiz} "
                 f"irtifa_adim={args.irtifa_adim} heading_adim={args.heading_adim} fg_donma_tik={stale_ticks} "
                 f"ariza_bias_dps={args.ariza_bias_dps} gps_kayip_s={GPS_LOST_S} "
                 f"params=bridge/sensors/params.yaml\n")

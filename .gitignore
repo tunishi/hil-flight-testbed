@@ -30,6 +30,7 @@ firmware/.piolibdeps/
 # Üretilen kod (icd/generate.py'den) — kaynak icd/messages.yaml
 icd/generated/*.h
 icd/generated/*.py
+aircraft/generated/
 
 # Test çıktıları — ham kayıtlar ve grafikler versiyonlanmaz
 data/*.csv

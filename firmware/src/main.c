@@ -37,6 +37,8 @@
 #include "profile.h"
 #ifndef ICD_LOOPBACK
 #include "autopilot.h"
+/* Uçağa özel kazançlar: aircraft/<ad>.yaml'dan üretilir (platformio.ini custom_aircraft). */
+#include "aircraft_cfg.h"
 #endif
 
 #define TIMING_PORT GPIOB
@@ -159,6 +161,7 @@ int main(void)
     icd_parser_init(&parser);
 #ifndef ICD_LOOPBACK
     ap_default_config(&ap_cfg);
+    aircraft_config(&ap_cfg);
     autopilot_reset();
 #endif
     usb_cdc_init();

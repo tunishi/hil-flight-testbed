@@ -1,0 +1,63 @@
+# c172p (FlightGear'ın varsayılan Cessna 172P'si, JSBSim).
+#
+# 2026-10-19 ... 2026-11-05 arasındaki tüm SIL/HIL kayıtları bu uçakla alındı.
+# Buradaki değerler o kayıtların alındığı ayarın AYNISI (autopilot.c'deki
+# ap_default_config + sil_fly.py sabitleri); değiştirme, karşılaştırma tabanı.
+#
+# Açılar *_deg anahtarlarıyla derece yazılır, yükleyici radyana çevirir.
+
+name: c172p
+
+fg:
+  aircraft: c172p
+  vc_kt: 95            # açılış hava hızı (havada başlatma)
+  altitude_ft: 5800    # LTAC üstü; 6500'te ince havada motor zayıf (2026-11-04)
+
+engine:
+  # c172p.autostart() (Nasal) pil, magneto, marş; sonra karışım elle sabitlenir:
+  # autostart JSBSim'in auto-mixture'ına (~0,27) bağlıyor, LTAC'ta tam gazda
+  # motoru boğuyor. Tarama: 0,27 ve 1,0 ölü, 0,4 ~2500, 0,6 ~2570, 0,8 ~2250 rpm.
+  start: c172p_autostart
+  mixture: 0.6
+  min_full_rpm: 1800   # tam gazda bunun altı = motor güç vermiyor
+
+flight:
+  airspeed: 45.0       # hedef gösterge hava hızı [m/s]
+  low_speed_warn: 30.0 # devredeyken gaz tamda ve hız bunun altındaysa "motor güç vermiyor"
+
+bench:
+  # Tezgâhın kanat düzleyicisi (otopilot değil): motor hazırlığında ve kart
+  # yokken. aileron = roll_kp*(0-roll) - p_kd*p, elevator = -(pitch_kp*(hedef-pitch) - q_kd*q)
+  level_roll_kp: 3.0
+  level_p_kd: 1.5
+  level_pitch_kp: 3.0
+  level_q_kd: 2.0
+  level_pitch_deg: 2.0
+  level_max: 0.5
+  spiral_ail: 0.3      # --kopma-davranis spiral varsayılanı (gösteride 0,12 verildi)
+
+# Otopilot kazançları: autopilot.h ap_config alanları. Yazılmayan alan
+# ap_default_config'ten gelir (filtre ayarları uçaktan bağımsız orada).
+ap_config:
+  p_kp: 1.5
+  p_ki: 0.5
+  q_kp: 2.0
+  q_ki: 1.5
+  r_kp: 1.0
+  roll_kp: 2.0
+  pitch_kp: 1.5
+  p_max_deg: 30.0
+  q_max_deg: 15.0
+  hdg_kp: 1.0
+  roll_max_deg: 25.0
+  alt_kp: 0.15
+  vz_max: 2.5          # c172p 45 m/s'de tam gazla ~3 m/s tırmanabiliyor
+  vz_kp: 0.02
+  vz_ki: 0.008
+  pitch_min_deg: -8.0
+  pitch_max_deg: 12.0
+  spd_kp: 0.05
+  spd_ki: 0.01
+  thr_trim: 0.65
+  v_min: 30.0          # temiz stall ~25 m/s (48 kt)
+  vmin_k: 1.0

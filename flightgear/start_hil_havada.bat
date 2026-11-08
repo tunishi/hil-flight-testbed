@@ -1,7 +1,7 @@
 @echo off
 REM ============================================================
 REM  HIL kopru icin: FlightGear'i Ankara Esenboga (LTAC) ustunde, havada
-REM  (6500 ft MSL, 95 kt, dogu yonunde) baslatir.
+REM  (ucak dosyasindaki irtifa ve hizla, dogu yonunde) baslatir.
 REM    cikis : hil_sensor_out (tam durum, 100 Hz) -> UDP 5500
 REM    giris : hil_ctrl_in    (aileron, elevator, rudder, throttle) <- UDP 5501
 REM
@@ -30,28 +30,7 @@ REM  Telnet 5500 TCP'de, durum cikisi 5500 UDP'de; protokoller farkli,
 REM  cakismazlar.
 REM ============================================================
 
-set FGFS_EXE="C:\Program Files\FlightGear 2024.1\bin\fgfs.exe"
-
-if not exist %FGFS_EXE% (
-  echo HATA: fgfs.exe bulunamadi: %FGFS_EXE%
-  pause
-  exit /b 1
-)
-
-%FGFS_EXE% ^
-  --aircraft=c172p ^
-  --lat=40.1281 ^
-  --lon=32.9951 ^
-  --altitude=5800 ^
-  --vc=95 ^
-  --heading=90 ^
-  --in-air ^
-  --timeofday=noon ^
-  --disable-ai-traffic ^
-  --disable-real-weather-fetch ^
-  --metar="LTAC 261200Z 00000KT 9999 SKC 09/M03 Q1013" ^
-  --disable-terrasync ^
-  --prop:/sim/current-view/view-number=2 ^
-  --telnet=5500 ^
-  --generic=socket,out,100,127.0.0.1,5500,udp,hil_sensor_out ^
-  --generic=socket,in,100,,5501,udp,hil_ctrl_in
+REM  Ucaga bagli olanlar (ucak, acilis hizi/irtifasi) aircraft\<ad>.yaml'da;
+REM  komutu flightgear\start_fg.py kurar. Ucak secimi: start_hil_havada.bat --ucak rascal110
+REM  (varsayilan c172p). Yukaridaki 95 kt / 5800 ft notlari c172p icindir.
+python "%~dp0start_fg.py" %*

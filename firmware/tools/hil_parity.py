@@ -40,6 +40,7 @@ import pandas as pd
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, REPO)
 
+import aircraft  # noqa: E402
 import icd  # noqa: E402
 from autopilot.sil import Autopilot, sensors_from_icd  # noqa: E402
 from bridge.mcu_link import McuLink  # noqa: E402
@@ -82,7 +83,13 @@ def main():
         d = d.iloc[:args.n]
     print(f"kayit: {os.path.relpath(path, REPO)}  ({len(d)} tik)")
 
-    dll = Autopilot()
+    # DLL kaydın uçağıyla (başlıktaki ucak=; yoksa 2026-11 öncesi = c172p) açılır;
+    # kart da aynı uçakla derlenmiş olmalı (firmware/platformio.ini custom_aircraft).
+    with open(path, encoding="utf-8") as f:
+        header = f.readline()
+    ucak = header.split("ucak=")[1].split()[0] if "ucak=" in header else "c172p"
+    print(f"ucak: {ucak}")
+    dll = Autopilot(aircraft.load(ucak).ap_config())
     card, dllv = [], []
     comp_us = []
     lost = 0
