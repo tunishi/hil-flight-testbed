@@ -61,6 +61,7 @@ sys.path.insert(0, REPO)
 import aircraft  # noqa: E402
 import icd  # noqa: E402
 from autopilot.sil import Autopilot, sensors_from_icd  # noqa: E402
+from bridge import scenario as scn  # noqa: E402
 from bridge.fg_link import FgLink  # noqa: E402
 from bridge.sensors import TICK_HZ, SensorSuite  # noqa: E402
 from bridge.tools.chain_demo import COLS as CHAIN_COLS, MCU_HZ, RHO0, TELEM_ADDR, wait_fg  # noqa: E402
@@ -92,8 +93,7 @@ COLS = CHAIN_COLS + [
 # offline denendi: roll kestirim hatası ~20 s'de en fazla ~15°, filtre bias'ı
 # ~60 s'de öğreniyor. Yaw ekseni seçilmedi: mag bilerek zayıf bağlı, aynı
 # bias heading'i 30° kaydırıyor.
-FAULT_BIAS = 1      # "fault" sütunu bit maskesi
-FAULT_GPS = 2
+from bridge.scenario import FAULT_BIAS, FAULT_GPS  # noqa: E402,F401  ("fault" sütunu bit maskesi)
 GYRO_FAULT_DPS = 2.0   # varsayılan; --ariza-bias-dps ile değişir (roll ekseni)
 GPS_LOST_S = 10.0
 
@@ -110,6 +110,8 @@ RECOVER_ALT_M, RECOVER_HDG_DEG, RECOVER_ROLL_DEG, RECOVER_HOLD_S = 3.0, 3.0, 5.0
 # Uçağa özel her şey (motor çalıştırma, hedef hız, tezgâhın kanat düzleyicisi,
 # otopilot kazançları) aircraft/<ad>.yaml'da; main() --ucak ile yükler.
 AC = None
+# FlightGear'ın açılış yönü (flightgear/start_fg.py); tezgâh hazırlıkta bunu tutar.
+START_HDG = math.radians(90.0)
 
 
 class PreLevel(threading.Thread):
@@ -138,8 +140,10 @@ class PreLevel(threading.Thread):
 
 
 def level_cmd(tr):
-    """(aileron, elevator, rudder, gaz): tezgâhın kanat düzleyicisi (aircraft/<ad>.yaml bench)."""
-    return AC.level_cmd(tr.euler[0], tr.euler[1], tr.gyro[0], tr.gyro[1])
+    """(aileron, elevator, rudder, gaz): tezgâhın düzleyicisi (aircraft/<ad>.yaml bench).
+    Kanatları düzler ve FG açılış yönünü (START_HDG) tutar: her uçuş aynı hâlden başlasın."""
+    err = (START_HDG - tr.euler[2] + math.pi) % (2 * math.pi) - math.pi
+    return AC.level_cmd(tr.euler[0], tr.euler[1], tr.gyro[0], tr.gyro[1], err)
 
 
 RESET_CMD = b"run reset" + bytes([13, 10])
@@ -214,6 +218,20 @@ def fg_reset(view):
         s.close()
         time.sleep(2)
     print(f"  hazir ({time.time() - t0:.0f} s)")
+
+
+def check_fg_aircraft():
+    """FlightGear'da açık uçak, --ucak ile aynı mı? Yanlış uçağın kazançlarıyla
+    uçmak kayda geçerli gibi görünen ama anlamsız bir uçuş üretir."""
+    sys.path.insert(0, os.path.join(REPO, "flightgear"))
+    import engine_start
+    s = engine_start.connect()
+    engine_start.read_all(s, wait=0.3)
+    got = (engine_start.cmd(s, "get /sim/aircraft").split("'") + ["", "?"])[1]
+    s.close()
+    if got != AC.fg["aircraft"]:
+        raise SystemExit(f"HATA: FlightGear'da acik ucak '{got}', --ucak {AC.name} '{AC.fg['aircraft']}' bekliyor. "
+                         f"FlightGear'i dogru ucakla ac: flightgear/start_hil_havada.bat --ucak {AC.name}")
 
 
 def firmware_aircraft():
@@ -474,6 +492,8 @@ def main():
                      help="roll jiroskobuna eklenecek bias [°/s]")
     ap_.add_argument("--ariza-gps", type=float, default=-1.0,
                      help="10 s GPS kaybinin baslangici [s], <0 kapali (ucusta g tusu)")
+    ap_.add_argument("--senaryo", help="senaryo dosyasi (tests/senaryolar/*.yaml): seed, sure ve olaylar oradan; "
+                     "--irtifa-adim/--heading-adim/--ariza-* yok sayilir")
     ap_.add_argument("--hatirlat", default="",
                      help="HIL kart kaybi provasi: bu saniyelerde bip + 'SIMDI KABLOYU CEK' (or. 75,150)")
     ap_.add_argument("--kopma-sim", default="",
@@ -500,6 +520,17 @@ def main():
     if args.spiral_ail is None:
         args.spiral_ail = AC.bench["spiral_ail"]
     print(f"ucak: {AC.name} (aircraft/{AC.name}.yaml), hedef hiz {args.hiz:.0f} m/s")
+    if args.senaryo:
+        sc = scn.load(args.senaryo)
+        args.seed, args.sure = sc.seed, sc.duration
+        print(f"senaryo: {sc.name} ({os.path.relpath(os.path.abspath(args.senaryo), REPO)}), "
+              f"seed {sc.seed}, {sc.duration:.0f} s, {len(sc.events)} olay")
+    else:
+        sc = scn.from_args(args, GPS_LOST_S)
+    args.senaryo_obj = sc
+    bev = sc.bias_label()
+    if bev is not None:
+        args.ariza_bias_dps = bev.value   # grafik etiketi
     if args.hil:
         # Kart kazançlarını kendi derlemesinden alır; köprü uçağı ona söyleyemez.
         # Kartın gerçekten ne yüklü olduğunu bilemeyiz ama derleme ayarı farklıysa
@@ -509,6 +540,7 @@ def main():
             raise SystemExit(f"HATA: firmware/platformio.ini custom_aircraft = {fw}, ucus --ucak {AC.name}. "
                              f"Birini degistir (firmware'i yeniden derleyip yukle).")
 
+    check_fg_aircraft()
     fg = FgLink()
     if args.fg_reset:
         fg_reset(args.gorunum)
@@ -539,9 +571,6 @@ def main():
     stale_ticks = 0
     engaged = False
     tgt = [0.0, 0.0, args.hiz]
-    alt_step_done = hdg_step_done = False
-    bias_t, gps_t = args.ariza_bias, args.ariza_gps
-    gyro_fault = np.radians([args.ariza_bias_dps, 0.0, 0.0])
     fault = 0
     warn_t = 0.0
     reminders = sorted(float(x) for x in args.hatirlat.split(",") if x.strip())
@@ -584,18 +613,18 @@ def main():
                 tick += 1
                 continue
             tr = truth_from_fg(st)
-            new_fault = ((FAULT_BIAS if 0 <= bias_t <= t else 0)
-                         | (FAULT_GPS if 0 <= gps_t <= t < gps_t + GPS_LOST_S else 0))
+            new_fault, gyro_bias, gps_lost = sc.faults(t)
             if new_fault != fault:
-                for bit, on_msg, off_msg in ((FAULT_BIAS, f"ARIZA: roll jiroskobuna {args.ariza_bias_dps:+.1f} °/s bias", None),
-                                             (FAULT_GPS, "ARIZA: GPS kaybi (10 s)", "GPS geri geldi")):
+                bias_txt = ", ".join(f"{n} {math.degrees(v):+.1f} °/s" for n, v in zip(scn.AXES, gyro_bias) if v)
+                for bit, on_msg, off_msg in ((FAULT_BIAS, f"ARIZA: jiroskop bias'i {bias_txt}", None),
+                                             (FAULT_GPS, "ARIZA: GPS kaybi", "GPS geri geldi")):
                     if new_fault & bit and not fault & bit:
                         print(f"  t={t:6.1f} s  {on_msg}")
                     elif fault & bit and not new_fault & bit and off_msg:
                         print(f"  t={t:6.1f} s  {off_msg}")
                 fault = new_fault
-            suite.gyro_fault = gyro_fault if fault & FAULT_BIAS else np.zeros(3)
-            suite.gps_lost = bool(fault & FAULT_GPS)
+            suite.gyro_fault = gyro_bias
+            suite.gps_lost = gps_lost
             m = suite.step(tr, tick)
             if args.hil:
                 ap.service(t, align_s)
@@ -644,14 +673,8 @@ def main():
                 engaged = True
                 print(f"  t={t:6.1f} s  otopilot devrede: irtifa {e.alt:.0f} m, heading {math.degrees(e.yaw):.0f}°, "
                       f"hiz {args.hiz:.0f} m/s")
-            if e is not None and engaged and not alt_step_done and 0 <= args.irtifa_adim <= t:
-                tgt[0] += 50.0
-                alt_step_done = True
-                print(f"  t={t:6.1f} s  irtifa adimi: hedef {tgt[0]:.0f} m")
-            if e is not None and engaged and not hdg_step_done and 0 <= args.heading_adim <= t:
-                tgt[1] = (tgt[1] + math.radians(30)) % (2 * math.pi)
-                hdg_step_done = True
-                print(f"  t={t:6.1f} s  heading adimi: hedef {math.degrees(tgt[1]):.0f}°")
+            if e is not None and engaged:
+                sc.apply_targets(t, tgt)
             # Motor koruması: devredeyken gaz tamda ve hız düşükse motor güç
             # vermiyor (LTAC karışım tuzağı); prova geçersiz olur. 5 s'de bir uyarır.
             if engaged and ctl[3] > 0.95 and tr.airspeed < AC.flight["low_speed_warn"] and t >= warn_t:
@@ -721,10 +744,10 @@ def main():
                 key = msvcrt.getwch().lower()
                 if key == "q":
                     break
-                if key == "b" and bias_t < 0:
-                    bias_t = tick * PERIOD_S
+                if key == "b" and sc.bias_label() is None:
+                    sc.events.append(scn.Event(tick * PERIOD_S, "gyro_bias", args.ariza_bias_dps, "roll"))
                 elif key == "g" and not fault & FAULT_GPS:
-                    gps_t = tick * PERIOD_S
+                    sc.events.append(scn.Event(tick * PERIOD_S, "gps_loss", duration=GPS_LOST_S))
     except KeyboardInterrupt:
         pass
     finally:
@@ -755,9 +778,11 @@ def report(rows, args, skipped, stale_ticks, hil=None, events=()):
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     base = os.path.join(data_dir, f"{mode}_seed{args.seed}_{stamp}")
     with open(base + ".csv", "w", newline="") as f:
+        sc = args.senaryo_obj
+        olaylar = json.dumps([{k: v for k, v in vars(ev).items() if k != "done"} for ev in sc.events],
+                             separators=(",", ":"))
         f.write(f"# seed={args.seed} tick_hz={TICK_HZ} mod={mode} ucak={args.ucak} hiz={args.hiz} "
-                f"irtifa_adim={args.irtifa_adim} heading_adim={args.heading_adim} fg_donma_tik={stale_ticks} "
-                f"ariza_bias_dps={args.ariza_bias_dps} gps_kayip_s={GPS_LOST_S} "
+                f"senaryo={sc.name} olaylar={olaylar} fg_donma_tik={stale_ticks} "
                 f"params=bridge/sensors/params.yaml\n")
         w = csv.writer(f)
         w.writerow(COLS)

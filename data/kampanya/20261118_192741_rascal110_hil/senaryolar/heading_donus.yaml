@@ -1,0 +1,13 @@
+name: heading_donus
+description: Heading dönüşü +30° (öncelik 2).
+criteria_version: 1
+seed: 42
+duration: 120
+events:
+  - {t: 40, type: heading_step, value: 30}
+criteria:
+  - {metric: asim_yuzde, signal: heading, event: 0, source: kestirim, span: 80, max: 10.0}
+  - {metric: oturma_s,   signal: heading, event: 0, source: kestirim, span: 80, max: 20.0}
+  - {metric: takip_maks, signal: heading, window: [70, 120], max: 10.0}
+  - {metric: takip_maks, signal: irtifa,  window: [40, 120], max: 5.0}
+  - {metric: kestirim_maks, signal: roll, window: [40, 120], max: 5.0}

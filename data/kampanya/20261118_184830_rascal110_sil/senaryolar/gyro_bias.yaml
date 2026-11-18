@@ -1,0 +1,12 @@
+name: gyro_bias
+description: Roll jiroskobuna ani +2 °/s bias (kalıcı). Filtre bias'ı öğrenip toparlamalı, uçak kontrolü kaybetmemeli.
+criteria_version: 1
+seed: 42
+duration: 200
+events:
+  - {t: 40, type: gyro_bias, value: 2, axis: roll}
+criteria:
+  - {metric: kestirim_maks, signal: roll,   window: [40, 200], max: 20.0}
+  - {metric: toparlanma_s,  signal: roll,   event: 0, esik: 2.0, tut: 5.0, max: 90.0}
+  - {metric: takip_maks,    signal: irtifa, window: [40, 200], max: 10.0}
+  - {metric: takip_maks,    signal: heading, window: [140, 200], source: kestirim, max: 5.0}

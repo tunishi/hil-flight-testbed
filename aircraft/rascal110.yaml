@@ -33,8 +33,10 @@ fg:
 engine:
   start: electric
   # Tam gazda ~7150 rpm (JSBSim'in running bayrağı elektrik motorunda false kalıyor,
-  # devir esas). Gaz 0,3 -> ~4870 rpm.
-  min_full_rpm: 6000
+  # devir esas). Gaz 0,3 -> ~4870 rpm. Hazırlıkta gazı tezgâh verir (level_throttle
+  # 0,37 -> ~5100 rpm), "telnet tam gaz denemesi" PreLevel açıkken o gazı görür:
+  # eşik "motor dönüyor" düzeyinde.
+  min_full_rpm: 3000
 
 # Düz uçuş (5800 ft LTAC, kanat düz, vz ~0, 2026-11-08 keşif koşusu):
 #   gaz 1,0 -> 33,7 m/s | 0,8 -> 31,7 | 0,6 -> 29,1 | 0,45 -> 26,8 | 0,3 -> 23,9
@@ -51,6 +53,11 @@ bench:
   level_q_kd: 2.0
   level_pitch_deg: -1.0  # Rascal düz uçuşta ~-1° pitch (keşif koşusu); c172p 2°
   level_max: 0.5
+  # Hazırlıkta yön tutma (2026-11-18): yoksa uçak 90° açılıp 140–170°'de devreye
+  # giriyordu. Hedef: FG açılış yönü (flightgear/start_fg.py HEADING).
+  level_hdg_kp: 1.0          # heading hatası [rad] -> yatış komutu [rad]
+  level_roll_max_deg: 15.0
+  level_throttle: 0.37       # 25 m/s düz uçuş gazı: devreye girişte hız hedefte
   spiral_ail: 0.12
 
 ap_config:

@@ -1,0 +1,12 @@
+name: hiz_adim
+description: Hız adım cevabı +3 m/s (öncelik 2), gaz tarafında.
+criteria_version: 1
+seed: 42
+duration: 120
+events:
+  - {t: 40, type: airspeed_step, value: 3}
+criteria:
+  - {metric: yukselme_s, signal: hiz,    event: 0, span: 80, max: 20.0}
+  - {metric: asim_yuzde, signal: hiz,    event: 0, span: 80, max: 20.0}
+  - {metric: oturma_s,   signal: hiz,    event: 0, span: 80, max: 40.0}
+  - {metric: takip_maks, signal: irtifa, window: [40, 120], max: 5.0}

@@ -34,6 +34,11 @@ bench:
   level_q_kd: 2.0
   level_pitch_deg: 2.0
   level_max: 0.5
+  # Hazırlıkta yön tutma (2026-11-18): yoksa uçak 90° açılıp 140–170°'de devreye
+  # giriyordu. Hedef: FG açılış yönü (flightgear/start_fg.py HEADING).
+  level_hdg_kp: 1.0          # heading hatası [rad] -> yatış komutu [rad]
+  level_roll_max_deg: 15.0
+  level_throttle: 1.0       # motorun tam gaz denemesi bu gazı görür (PreLevel)
   spiral_ail: 0.3      # --kopma-davranis spiral varsayılanı (gösteride 0,12 verildi)
 
 # Otopilot kazançları: autopilot.h ap_config alanları. Yazılmayan alan

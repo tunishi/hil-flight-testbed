@@ -1,0 +1,12 @@
+name: gps_kaybi
+description: 10 s GPS kaybı. Otopilot GPS kullanmıyor; etkilenmemeli.
+criteria_version: 1
+seed: 42
+duration: 100
+events:
+  - {t: 40, type: gps_loss, duration: 10}
+criteria:
+  - {metric: kestirim_maks, signal: roll,   window: [40, 100], max: 3.0}
+  - {metric: kestirim_maks, signal: pitch,  window: [40, 100], max: 3.0}
+  - {metric: takip_maks,    signal: irtifa, window: [40, 100], max: 3.0}
+  - {metric: takip_maks,    signal: heading, window: [40, 100], source: kestirim, max: 2.0}

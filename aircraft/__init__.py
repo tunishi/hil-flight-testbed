@@ -61,15 +61,21 @@ class Aircraft:
             setattr(cfg, k, v)
         return cfg
 
-    def level_cmd(self, roll, pitch, p, q):
-        """Tezgâhın kanat düzleyicisi (otopilot değil): (aileron, elevator, rudder, gaz).
-        Aileron + sağa yatış, elevator + burun aşağı."""
+    def level_cmd(self, roll, pitch, p, q, hdg_err=0.0):
+        """Tezgâhın düzleyicisi (otopilot değil): (aileron, elevator, rudder, gaz).
+        Aileron + sağa yatış, elevator + burun aşağı.
+
+        hdg_err [rad, hedef - gerçek]: verilirse küçük bir yatışla yönü de tutar.
+        Gerçek durumla (FlightGear) çalışır; test edilen yazılımın parçası değil,
+        yalnız her uçuşun aynı başlangıç hâlinden başlaması için."""
         b = self.bench
         lim = b["level_max"]
-        ail = max(-lim, min(lim, b["level_roll_kp"] * (0.0 - roll) - b["level_p_kd"] * p))
+        rmax = math.radians(b.get("level_roll_max_deg", 15.0))
+        roll_cmd = max(-rmax, min(rmax, b.get("level_hdg_kp", 0.0) * hdg_err))
+        ail = max(-lim, min(lim, b["level_roll_kp"] * (roll_cmd - roll) - b["level_p_kd"] * p))
         ele = max(-lim, min(lim, -(b["level_pitch_kp"] * (math.radians(b["level_pitch_deg"]) - pitch)
                                    - b["level_q_kd"] * q)))
-        return ail, ele, 0.0, 1.0
+        return ail, ele, 0.0, b.get("level_throttle", 1.0)
 
 
 def load(name=None):

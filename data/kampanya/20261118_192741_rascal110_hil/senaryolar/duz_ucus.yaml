@@ -1,0 +1,15 @@
+name: duz_ucus
+description: Düz uçuş tutma, 10 dakika (öncelik 1). Olay yok.
+criteria_version: 1
+seed: 42
+duration: 600
+events: []
+criteria:
+  - {metric: takip_rms,  signal: irtifa,  window: [30, 600], max: 2.0}
+  - {metric: takip_maks, signal: irtifa,  window: [30, 600], max: 5.0}
+  - {metric: takip_rms,  signal: hiz,     window: [30, 600], max: 1.0}
+  - {metric: takip_maks, signal: heading, window: [30, 600], source: kestirim, max: 3.0}
+  - {metric: takip_maks, signal: heading, window: [30, 600], max: 10.0}
+  - {metric: kestirim_maks, signal: roll,  window: [30, 600], max: 5.0}
+  - {metric: kestirim_maks, signal: pitch, window: [30, 600], max: 5.0}
+  - {metric: kestirim_rms,  signal: irtifa, window: [30, 600], max: 2.0}

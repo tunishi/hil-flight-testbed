@@ -1,0 +1,13 @@
+name: irtifa_adim
+description: İrtifa adım cevabı +50 m (öncelik 1).
+criteria_version: 1
+seed: 42
+duration: 160
+events:
+  - {t: 40, type: altitude_step, value: 50}
+criteria:
+  - {metric: yukselme_s, signal: irtifa, event: 0, span: 120, max: 30.0}
+  - {metric: asim_yuzde, signal: irtifa, event: 0, span: 120, max: 10.0}
+  - {metric: oturma_s,   signal: irtifa, event: 0, span: 120, max: 40.0}
+  - {metric: takip_rms,  signal: irtifa, window: [100, 160], max: 2.0}
+  - {metric: takip_maks, signal: hiz,    window: [40, 100], max: 3.0}
