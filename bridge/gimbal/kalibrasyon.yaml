@@ -1,0 +1,66 @@
+# Gimbal kalibrasyonu — firmware/tools/gimbal_panel.py üretti.
+# R: sensör ekseni -> platform (x ön, y sağ, z aşağı). Darbe = center_us
+#    + dir * açı_deg * us_per_deg. 'ön' roll servosunun + yönüyle tanımlı.
+tarih: '2026-11-19T17:05:38'
+delta_us: 150
+R_sensor_to_platform:
+- - -0.02391
+  - -0.828908
+  - 0.558874
+- - 0.999312
+  - -0.003958
+  - 0.036882
+- - -0.02836
+  - 0.559372
+  - 0.828432
+roll:
+  center_us: 1450
+  dir: 1
+  us_per_deg: 12.106
+pitch:
+  center_us: 1490
+  dir: -1
+  us_per_deg: 15.648
+kontrol:
+  roll_ekseni_yataydan_sapma_deg: -0.87
+  pitch_ekseni_diklik_hatasi_deg: 4.57
+  roll_plus_minus_deg:
+  - 11.79
+  - 13.05
+  pitch_plus_minus_deg:
+  - 11.06
+  - 8.13
+  pozlarda_platform_roll_pitch_deg:
+    roll+:
+    - 11.76
+    - -0.85
+    roll-:
+    - -13.03
+    - -0.85
+    pitch+:
+    - -1.28
+    - -10.98
+    pitch-:
+    - 0.26
+    - 8.13
+ham:
+  yatay:
+  - 0.02911
+  - -0.57425
+  - -0.85046
+  roll+:
+  - -0.17832
+  - -0.54297
+  - -0.84004
+  roll-:
+  - 0.26285
+  - -0.55388
+  - -0.83781
+  pitch+:
+  - 0.05613
+  - -0.40407
+  - -0.94912
+  pitch-:
+  - 0.02072
+  - -0.68574
+  - -0.75767

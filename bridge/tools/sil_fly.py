@@ -70,6 +70,7 @@ from bridge.transform import G0, truth_from_fg  # noqa: E402
 from bridge.transform.kinematics import isa_altitude  # noqa: E402
 
 PERIOD_S = 1.0 / TICK_HZ
+GIMBAL_ADDR = ("127.0.0.1", 5601)   # --gimbal: bridge/tools/gimbal_taklit.py dinler
 # HIL: aktüatörden sonra telemetrinin gelmesi için en fazla bu kadar beklenir.
 # Kart onu aktüatörün hemen ardından yollar (~0,1 ms); gelmezse kestirim o
 # tik için boş kalır, kumanda etkilenmez.
@@ -227,7 +228,14 @@ def check_fg_aircraft():
     import engine_start
     s = engine_start.connect()
     engine_start.read_all(s, wait=0.3)
-    got = (engine_start.cmd(s, "get /sim/aircraft").split("'") + ["", "?"])[1]
+    # Yeni açılmış FG'de bağlantıdan sonraki ilk cevap boş gelebiliyor
+    # (2026-11-19); boşsa birkaç kez yeniden sor.
+    got = ""
+    for _ in range(5):
+        got = (engine_start.cmd(s, "get /sim/aircraft").split("'") + ["", "?"])[1]
+        if got:
+            break
+        time.sleep(0.3)
     s.close()
     if got != AC.fg["aircraft"]:
         raise SystemExit(f"HATA: FlightGear'da acik ucak '{got}', --ucak {AC.name} '{AC.fg['aircraft']}' bekliyor. "
@@ -512,7 +520,12 @@ def main():
     ap_.add_argument("--motor-yok", action="store_true", help="motoru calistirma (zaten calisiyorsa)")
     ap_.add_argument("--mavlink-yok", action="store_true",
                      help="QGroundControl'e MAVLink yayinlama (varsayilan: UDP 14550'ye yayinlar)")
+    ap_.add_argument("--gimbal", action="store_true",
+                     help="canli telemetriyi UDP 5601'e de yolla (bridge/tools/gimbal_taklit.py gercek "
+                          "tutumu gimbale verir; kart IMU firmware'inde olmali, yani yalniz SIL)")
     args = ap_.parse_args()
+    if args.gimbal and args.hil:
+        sys.exit("--gimbal yalniz SIL'de: kart ya otopilotu ya gimbali kosturur (ikisi birden bahar isi).")
     global AC
     AC = aircraft.load(args.ucak)
     if args.hiz is None:
@@ -716,7 +729,7 @@ def main():
                 mav_us.append((time.perf_counter() - t_mav) * 1e6)
 
             if tick % 2 == 0:
-                telem.sendto(json.dumps({
+                payload = json.dumps({
                     "t": t,
                     "p": [math.degrees(tr.gyro[0]), math.degrees(m.gyro[0])],
                     "az": [tr.accel[2] / G0, m.accel[2] / G0],
@@ -732,7 +745,10 @@ def main():
                     "tgt": [tgt[0], math.degrees(tgt[1]), tgt[2]],
                     "ctl": list(ctl), "engaged": bool(engaged), "hil": bool(args.hil),
                     "fg_frozen": stale_ticks, "kablo": reminders[0] if reminders else None,
-                }).encode(), TELEM_ADDR)
+                }).encode()
+                telem.sendto(payload, TELEM_ADDR)
+                if args.gimbal:
+                    telem.sendto(payload, GIMBAL_ADDR)
             if reminders and t >= reminders[0]:
                 reminders.pop(0)
                 import winsound
@@ -756,6 +772,8 @@ def main():
         # Canlı pencereye "uçuş bitti". Süre aşımıyla anlaşılmaz: FG donmasında da yayın kesiliyor.
         recs = [ev["t_rec"] - ev["t_cut"] for ev in ap.events if "t_rec" in ev]
         telem.sendto(json.dumps({"bitti": True, "toparlanma": recs}).encode(), TELEM_ADDR)
+        if args.gimbal:
+            telem.sendto(json.dumps({"bitti": True}).encode(), GIMBAL_ADDR)
         # Bırakırken yüzeyleri nötrle, gazı koru: uçak düz süzülsün.
         fg.send_controls(0.0, 0.0, 0.0, ctl[3])
         fg.close()
