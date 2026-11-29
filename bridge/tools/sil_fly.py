@@ -39,6 +39,7 @@ Bitirmek için pencerede q. Canlı grafik: python bridge/tools/live_view.py
 Çıktı: data/sil/ altına kayıt (CSV, seed başlıkta) + grafik.
 """
 import argparse
+import collections
 import csv
 import ctypes
 import gc
@@ -71,6 +72,10 @@ from bridge.transform.kinematics import isa_altitude  # noqa: E402
 
 PERIOD_S = 1.0 / TICK_HZ
 GIMBAL_ADDR = ("127.0.0.1", 5601)   # --gimbal: bridge/tools/gimbal_taklit.py dinler
+# Yer istasyonunun (gcs/) emirleri buraya gelir (JSON). Köprü dinler; yer istasyonu
+# seri portu paylaşmaz (Karar 9). Emir senaryoya o anki zamanla olay olarak eklenir,
+# böylece kayıt başlığındaki "olaylar"a düşer ve replay/değerlendirme onu görür.
+CMD_ADDR = ("127.0.0.1", 5602)
 # HIL: aktüatörden sonra telemetrinin gelmesi için en fazla bu kadar beklenir.
 # Kart onu aktüatörün hemen ardından yollar (~0,1 ms); gelmezse kestirim o
 # tik için boş kalır, kumanda etkilenmez.
@@ -87,7 +92,7 @@ COLS = CHAIN_COLS + [
     "est_roll", "est_pitch", "est_yaw", "est_alt", "est_vz", "est_airspeed",
     "est_bias_p", "est_bias_q", "est_bias_r",
     "ail", "ele", "rud", "thr", "roll_cmd", "pitch_cmd",
-    "tgt_alt", "tgt_hdg", "tgt_spd", "engaged", "fault", "link"]
+    "tgt_alt", "tgt_hdg", "tgt_spd", "engaged", "fault", "link", "inj"]
 
 # Arıza enjeksiyonu. MPU6050'nin açılış bias'ı ±20 °/s'ye kadar çıkabiliyor
 # (veri sayfası); 2 °/s'lik ani kayma (ör. sıcaklık) gerçekçi. Kayıtlı uçuşta
@@ -97,6 +102,10 @@ COLS = CHAIN_COLS + [
 from bridge.scenario import FAULT_BIAS, FAULT_GPS  # noqa: E402,F401  ("fault" sütunu bit maskesi)
 GYRO_FAULT_DPS = 2.0   # varsayılan; --ariza-bias-dps ile değişir (roll ekseni)
 GPS_LOST_S = 10.0
+# Köprü ↔ kart arızaları. "inj" sütunu: o tikin paketine ne yapıldı.
+INJ_NONE, INJ_DROP, INJ_CRC = 0, 1, 2
+PKT_STREAM = 100            # paket kaybı/CRC rastgele akışı (sensörler 1–6)
+MAX_DELAY_TICKS = 100       # packet_delay en fazla 1 s
 
 # Kart kaybı (HIL). Son geçerli aktüatörden bu kadar süre sonra tezgâh
 # kanatları düzler; daha kısa aksaklıklarda son kumanda korunur (Karar 6).
@@ -432,13 +441,22 @@ class HilAutopilot(CardLoss):
         if new != self.cmd:
             self.cmd, self.cmd_dirty = new, True
 
-    def prepare(self, m, tick):
-        """Tikten ÖNCE: çerçeve hazırlanır, tik anında yalnız yazma yapılır."""
+    def prepare(self, m, tick, corrupt=False):
+        """Tikten ÖNCE: çerçeve hazırlanır, tik anında yalnız yazma yapılır.
+        corrupt: sensör çerçevesinin son payload baytı bozulur (crc_error arızası);
+        kart CRC hatası sayıp reddeder, cevap vermez, köprüde zaman aşımı olur."""
         frame = icd.encode(m)
+        if corrupt:
+            frame = frame[:-3] + bytes([frame[-3] ^ 0xFF]) + frame[-2:]
         if self.cmd_dirty or tick % self.CMD_EVERY == 0:
             frame = icd.encode(self.cmd) + frame
             self.cmd_dirty = False
         self.frame, self.seq = frame, m.seq
+
+    def skip(self):
+        """packet_loss: bu tikin paketi yollanmaz; kart o tik adım atmaz (paket = tik)."""
+        self.ok, self.rtt_ms, self.comp_us = 0, -1.0, -1.0
+        return None, None
 
     def exchange(self, t):
         """Tik anında. (aktüatör|None, telemetri|None). Zaman aşımında çağıran
@@ -576,6 +594,14 @@ def main():
     if args.kopma_davranis == "spiral":
         print(f"Kart yokken tezgah ucagi spirale sokar (aileron {args.spiral_ail:+.2f} sabit).")
     telem = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    cmd_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        cmd_sock.bind(CMD_ADDR)
+        cmd_sock.setblocking(False)
+    except OSError:     # başka bir köprü açık; emirsiz devam
+        print(f"UYARI: yer istasyonu emir portu {CMD_ADDR[1]} kullanimda, emir alinmayacak")
+        cmd_sock.close()
+        cmd_sock = None
     # QGC dinlemiyorsa UDP paketleri sessizce kaybolur; zararı yok.
     mav = None if args.mavlink_yok else MavPublisher()
     mav_us = []
@@ -585,6 +611,11 @@ def main():
     engaged = False
     tgt = [0.0, 0.0, args.hiz]
     fault = 0
+    # Paket kaybı / bozuk CRC seçimi kendi akışından (Karar 11): her tikte iki
+    # sayı çekilir, arıza olsun olmasın, ki dizisi arızadan bağımsız kalsın.
+    pkt_rng = np.random.default_rng([args.seed, PKT_STREAM])
+    cmd_hist = collections.deque(maxlen=MAX_DELAY_TICKS + 1)   # packet_delay: kartın son kumandaları
+    stuck_val = {}          # actuator_stuck: yüzey -> kilitlendiği değer
     warn_t = 0.0
     reminders = sorted(float(x) for x in args.hatirlat.split(",") if x.strip())
     try:
@@ -626,25 +657,29 @@ def main():
                 tick += 1
                 continue
             tr = truth_from_fg(st)
-            new_fault, gyro_bias, gps_lost = sc.faults(t)
-            if new_fault != fault:
-                bias_txt = ", ".join(f"{n} {math.degrees(v):+.1f} °/s" for n, v in zip(scn.AXES, gyro_bias) if v)
-                for bit, on_msg, off_msg in ((FAULT_BIAS, f"ARIZA: jiroskop bias'i {bias_txt}", None),
-                                             (FAULT_GPS, "ARIZA: GPS kaybi", "GPS geri geldi")):
-                    if new_fault & bit and not fault & bit:
-                        print(f"  t={t:6.1f} s  {on_msg}")
-                    elif fault & bit and not new_fault & bit and off_msg:
-                        print(f"  t={t:6.1f} s  {off_msg}")
-                fault = new_fault
-            suite.gyro_fault = gyro_bias
-            suite.gps_lost = gps_lost
+            flt = sc.faults(t)
+            if flt.mask != fault:
+                report_fault_change(t, fault, flt, ctl)
+                fault = flt.mask
+            suite.gyro_fault = flt.gyro_bias
+            suite.gps_lost = flt.gps_lost
+            suite.imu_frozen = flt.imu_frozen
+            suite.gyro_limit = flt.gyro_limit
             m = suite.step(tr, tick)
+            # Köprü ↔ kart arızası: bu tikin paketi hiç gitmez (kayıp) ya da bozuk gider (CRC).
+            u_loss, u_crc = pkt_rng.random(2)
+            inj = INJ_NONE
+            if u_loss * 100.0 < flt.loss_pct:
+                inj = INJ_DROP
+            elif u_crc * 100.0 < flt.crc_pct:
+                inj = INJ_CRC
             if args.hil:
                 ap.service(t, align_s)
-                ap.prepare(m, tick)
+                ap.prepare(m, tick, corrupt=inj == INJ_CRC)
             else:
                 ap.service(t, align_s)
-                out = ap.step(sensors_from_icd(m), PERIOD_S, t)
+                # SIL'de CRC yok: bozuk çerçeve kartta reddedilirdi, burada kayıpla aynı.
+                out = None if inj else ap.step(sensors_from_icd(m), PERIOD_S, t)
                 if out is None:
                     e, roll_cmd, pitch_cmd, cmd = None, math.nan, math.nan, None
                 else:
@@ -656,7 +691,7 @@ def main():
             next_t += PERIOD_S
 
             if args.hil:
-                act, e = ap.exchange(t)
+                act, e = ap.skip() if inj == INJ_DROP else ap.exchange(t)
                 roll_cmd, pitch_cmd = (e.roll_cmd, e.pitch_cmd) if e is not None else (math.nan, math.nan)
                 # Kart devrede değilse (command henüz ulaşmadı) yüzeyleri nötr
                 # yollar; o kumandayı FG'ye iletmeyiz. Zaman aşımında da son
@@ -664,6 +699,12 @@ def main():
                 cmd = None
                 if act is not None and ap.card_engaged:
                     cmd = (act.aileron, act.elevator, act.rudder, act.throttle)
+            # packet_delay: kartın kumandası FG'ye N tik geç ulaşır (taşıma gecikmesi).
+            # Kumandasız tikler (None) de sıraya girer: gecikmeli hat onları da taşır.
+            cmd_hist.append(cmd)
+            if flt.delay_ms > 0:
+                n = min(int(round(flt.delay_ms / (PERIOD_S * 1e3))), MAX_DELAY_TICKS)
+                cmd = cmd_hist[-1 - n] if len(cmd_hist) > n else None
             if cmd is not None:
                 ctl = cmd
             elif engaged and ap.failsafe(t):
@@ -672,6 +713,16 @@ def main():
                 # aileron sabit. Elevator ve gaz son değerinde.
                 ail = args.spiral_ail if args.kopma_davranis == "spiral" else 0.0
                 ctl = (ail, ctl[1], 0.0, ctl[3])
+            # actuator_stuck: yüzey kilitlendiği andaki değerde kalır. Kayıttaki ail/ele/rud/thr
+            # FG'ye gidendir (yüzeyin gerçek hâli); kartın o yüzey için istediği görünmez.
+            for i in list(stuck_val):
+                if i not in flt.stuck:
+                    del stuck_val[i]
+            if flt.stuck:
+                c = list(ctl)
+                for i in flt.stuck:
+                    c[i] = stuck_val.setdefault(i, ctl[i])
+                ctl = tuple(c)
             if engaged:
                 fg.send_controls(*ctl)
             elif level is not None:
@@ -720,7 +771,7 @@ def main():
                          *np.degrees(tr.euler), tr.airspeed, *card,
                          m.imu_t_us, m.mag_t_us, m.baro_t_us, m.pitot_t_us, m.gps_t_us, m.valid,
                          *est[:9], *ctl, *est[9:], *tgt, int(engaged), fault,
-                         ap.state])
+                         ap.state, inj])
 
             if mav is not None:
                 t_mav = time.perf_counter()
@@ -745,6 +796,8 @@ def main():
                     "tgt": [tgt[0], math.degrees(tgt[1]), tgt[2]],
                     "ctl": list(ctl), "engaged": bool(engaged), "hil": bool(args.hil),
                     "fg_frozen": stale_ticks, "kablo": reminders[0] if reminders else None,
+                    # gcs/: senaryo adı, süre, arıza maskesi, uçak
+                    "sc": sc.name, "sure": args.sure, "fault": fault, "ucak": AC.name,
                 }).encode()
                 telem.sendto(payload, TELEM_ADDR)
                 if args.gimbal:
@@ -756,6 +809,9 @@ def main():
                 print(f"\n  ===== t={t:6.1f} s  SIMDI: KABLOYU CEK (birkac s sonra geri tak) "
                       f"ya da RESET tusuna bas =====\n")
             tick += 1
+            if cmd_sock is not None and tick % 5 == 0 and gcs_commands(cmd_sock, sc, t, args):
+                print(f"  t={t:6.1f} s  yer istasyonu: ucusu bitir")
+                break
             if tick % 25 == 0 and msvcrt.kbhit():
                 key = msvcrt.getwch().lower()
                 if key == "q":
@@ -789,6 +845,62 @@ def main():
         report(rows, args, skipped, stale_ticks, ap if args.hil else None, ap.events)
 
 
+def report_fault_change(t, old, flt, ctl):
+    """Arıza başlayınca/bitince ekrana (kosucu ve yer istasyonu günlüğü)."""
+    for bit, name in scn.FAULT_NAMES.items():
+        if flt.mask & bit and not old & bit:
+            detail = {
+                scn.FAULT_BIAS: ", ".join(f"{n} {math.degrees(v):+.1f} °/s"
+                                          for n, v in zip(scn.AXES, flt.gyro_bias) if v),
+                scn.FAULT_SATURATION: f"±{math.degrees(flt.gyro_limit):.0f} °/s",
+                scn.FAULT_STUCK: ", ".join(f"{n} {ctl[i]:+.3f}" for n, i in scn.SURFACES.items() if i in flt.stuck),
+                scn.FAULT_PKT_LOSS: f"%{flt.loss_pct:g}",
+                scn.FAULT_PKT_DELAY: f"{flt.delay_ms:g} ms",
+                scn.FAULT_CRC: f"%{flt.crc_pct:g}",
+            }.get(bit, "")
+            print(f"  t={t:6.1f} s  ARIZA: {name} {detail}".rstrip())
+        elif old & bit and not flt.mask & bit:
+            print(f"  t={t:6.1f} s  ariza bitti: {name}")
+
+
+def gcs_commands(sock, sc, t, args):
+    """Yer istasyonundan gelen emirleri senaryoya olay olarak ekler. "stop" gelirse True.
+
+    {"cmd": "altitude_step" | "heading_step" | "airspeed_step", "value": x}
+    {"cmd": "gyro_bias", "value": °/s, "axis": "roll"}   {"cmd": "gps_loss", "duration": s}
+    {"cmd": "stop"}
+    """
+    while True:
+        try:
+            raw = sock.recv(1024)
+        except (BlockingIOError, ConnectionResetError):
+            return False
+        try:
+            d = json.loads(raw)
+            k = d["cmd"]
+            if k == "stop":
+                return True
+            if k in scn.TARGET_EVENTS:
+                ev = scn.Event(t, k, float(d["value"]))
+            elif k == "gyro_bias":
+                ev = scn.Event(t, k, float(d.get("value", args.ariza_bias_dps)), d.get("axis", "roll"))
+            elif k == "gps_loss":
+                ev = scn.Event(t, k, duration=float(d.get("duration", GPS_LOST_S)))
+            elif k in scn.FAULT_EVENTS:
+                axis = d.get("axis", "aileron" if k == "actuator_stuck" else "roll")
+                ev = scn.Event(t, k, float(d.get("value", 0.0)), axis, float(d.get("duration", 0.0)))
+            else:
+                raise ValueError(k)
+        except (ValueError, KeyError, TypeError) as exc:
+            print(f"  t={t:6.1f} s  yer istasyonu: gecersiz emir ({exc})")
+            continue
+        sc.events.append(ev)
+        what = {"gps_loss": f"{ev.duration:g} s", "gyro_bias": f"{ev.value:+g} °/s {ev.axis}",
+                "imu_freeze": f"{ev.duration:g} s", "actuator_stuck": f"{ev.axis} {ev.duration:g} s",
+                }.get(k, f"{ev.value:g}" + (f", {ev.duration:g} s" if ev.duration else ""))
+        print(f"  t={t:6.1f} s  yer istasyonu emri: {k} {what}")
+
+
 def report(rows, args, skipped, stale_ticks, hil=None, events=()):
     mode = "hil" if hil else "sil"
     data_dir = os.path.join(REPO, "data", mode)
@@ -806,6 +918,10 @@ def report(rows, args, skipped, stale_ticks, hil=None, events=()):
         w.writerow(COLS)
         w.writerows(rows)
     a = np.array(rows, dtype=float)
+    inj = a[:, COLS.index("inj")]
+    if inj.any():
+        print(f"\nkopru->kart arizasi: yollanmayan paket {int((inj == INJ_DROP).sum())}, "
+              f"bozuk CRC'li paket {int((inj == INJ_CRC).sum())}")
     print(f"\n{len(a)} tik, atlanan {skipped}, FlightGear donmasinda beklenen {stale_ticks} tik "
           f"({stale_ticks * PERIOD_S:.1f} s)")
     if hil:
@@ -952,6 +1068,16 @@ def plot(a, seed, png_path, mode="sil", bias_dps=GYRO_FAULT_DPS):
                 else:
                     x.axvline(t[k0], color="#c53030", lw=1.4, ls="-.",
                               label=f"ariza: roll gyro {bias_dps:+.0f} °/s bias" if first else None)
+    # Diğer arıza türleri: her biri kendi renginde bant.
+    others = [(scn.FAULT_IMU_FREEZE, "#2b6cb0"), (scn.FAULT_SATURATION, "#319795"), (scn.FAULT_STUCK, "#dd6b20"),
+              (scn.FAULT_PKT_LOSS, "#718096"), (scn.FAULT_PKT_DELAY, "#b7791f"), (scn.FAULT_CRC, "#9b2c2c")]
+    for bit, color in others:
+        on = np.r_[False, (fault & bit) > 0, False]
+        edges = np.flatnonzero(np.diff(on.astype(int)))
+        for i, (k0, k1) in enumerate(zip(edges[::2], edges[1::2])):
+            for x in ax:
+                x.axvspan(t[k0], t[k1 - 1], color=color, alpha=0.12,
+                          label=f"ariza: {scn.FAULT_NAMES[bit]}" if i == 0 and x is ax[0] else None)
     # Kart kaybı: kopuk (kırmızı) ve yeniden hizalama (sarı) bantları.
     link = a[:, c["link"]].astype(int)
     for state, color, name in ((LINK_DOWN, "#e53e3e", "kart kopuk"), (LINK_ALIGN, "#d69e2e", "kart yeniden hizalaniyor")):

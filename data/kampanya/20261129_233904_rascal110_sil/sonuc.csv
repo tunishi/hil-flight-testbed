@@ -1,0 +1,5 @@
+senaryo,kayit,kriter,deger,esik,sonuc
+gps_kaybi (v1),data/sil/sil_seed42_20261129_233903.csv,kestirim_maks roll [40–100 s],0.7421489958603047,<= 3,GEÇTİ
+gps_kaybi (v1),data/sil/sil_seed42_20261129_233903.csv,kestirim_maks pitch [40–100 s],0.4114985751352549,<= 3,GEÇTİ
+gps_kaybi (v1),data/sil/sil_seed42_20261129_233903.csv,takip_maks irtifa [40–100 s],0.45781479389665947,<= 3,GEÇTİ
+gps_kaybi (v1),data/sil/sil_seed42_20261129_233903.csv,takip_maks heading (kestirim) [40–100 s],0.5154265653366679,<= 2,GEÇTİ

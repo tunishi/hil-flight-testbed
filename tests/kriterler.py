@@ -15,6 +15,7 @@ Sinyaller: irtifa [m], heading [°], hiz [m/s], roll [°], pitch [°].
 Metrikler (zamanlar kayıt başından saniye; window verilmezse devreye girişten sona):
   takip_rms / takip_maks     gerçek − hedef (source: kestirim ile kestirim − hedef)
   kestirim_rms / kestirim_maks   kestirim − gerçek
+  mutlak_maks                en büyük |gerçek| (ör. yatış: arızada uçak ne kadar yattı)
   yukselme_s, asim_yuzde, oturma_s   event. olayın adım cevabı (gerçek; source: kestirim);
                              adım büyüklüğü hedefteki sıçramadan; pencere: olaydan sonraki
                              olaya ya da `span` saniyeye kadar (varsayılan 60)
@@ -22,6 +23,8 @@ Metrikler (zamanlar kayıt başından saniye; window verilmezse devreye girişte
                              itibaren |kestirim − gerçek| < `esik` en az `tut` s (vars. 5)
                              kesintisiz sağlanana kadar geçen süre, olay anından ölçülür
 Eşik: max ya da min. Açılar için farklar ±180°'ye sarılır.
+Kartın cevap vermediği tiklerde (paket kaybı, bozuk CRC, zaman aşımı) kestirim
+kayıtta NaN'dır; metrikler bu tikleri atlar, toparlanma süresini kesmez.
 """
 import math
 import os
@@ -105,9 +108,9 @@ def step_response(c, crit, events):
     tm = t[m]
     metric = crit["metric"]
     if metric == "asim_yuzde":
-        return (rel.max() - 1.0) * 100.0
+        return (np.nanmax(rel) - 1.0) * 100.0
     if metric == "yukselme_s":
-        if rel.max() < 0.9:
+        if np.nanmax(rel) < 0.9:
             return math.inf
         return tm[np.argmax(rel >= 0.9)] - tm[np.argmax(rel >= 0.1)]
     out = np.flatnonzero(np.abs(rel - 1.0) > 0.05)
@@ -123,8 +126,8 @@ def recovery(c, crit, events):
     t = c["t"]
     err = np.abs(diff(c, signal, "kestirim", "gercek"))
     m = t >= ev_t
-    k_peak = np.flatnonzero(m)[np.argmax(err[m])]
-    ok = err < tol
+    k_peak = np.flatnonzero(m)[np.nanargmax(err[m])]
+    ok = (err < tol) | np.isnan(err)     # kestirimsiz tik bekleyişi bozmaz
     start = None
     for k in range(k_peak, len(t)):
         if ok[k]:
@@ -139,12 +142,17 @@ def recovery(c, crit, events):
 def evaluate_one(c, crit, events):
     metric = crit["metric"]
     signal = crit["signal"]
-    if metric in ("takip_rms", "takip_maks", "kestirim_rms", "kestirim_maks"):
+    if metric in ("takip_rms", "takip_maks", "kestirim_rms", "kestirim_maks", "mutlak_maks"):
         m = window_mask(c, crit)
         if metric.startswith("takip"):
             d = diff(c, signal, crit.get("source", "gercek"), "hedef")[m]
+        elif metric == "mutlak_maks":
+            d = series(c, signal, "gercek")[m]
         else:
             d = diff(c, signal, "kestirim", "gercek")[m]
+        d = d[np.isfinite(d)]
+        if not len(d):
+            return math.nan
         return float(np.sqrt(np.mean(d ** 2))) if metric.endswith("rms") else float(np.abs(d).max())
     if metric in ("asim_yuzde", "yukselme_s", "oturma_s"):
         return float(step_response(c, crit, events))

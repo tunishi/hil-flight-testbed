@@ -1,0 +1,13 @@
+name: imu_donmasi
+description: Dönüşe girerken IMU (jiro + ivme) 3 s son değerinde takılı kalır, geçerli görünür. Kestirim bozulur; uçak kaybedilmemeli, filtre toparlamalı.
+criteria_version: 1
+seed: 42
+duration: 140
+events:
+  - {t: 40, type: heading_step, value: 30}
+  - {t: 41, type: imu_freeze, duration: 3}
+criteria:
+  - {metric: mutlak_maks,   signal: roll,    window: [41, 140], max: 45.0}
+  - {metric: takip_maks,    signal: irtifa,  window: [41, 140], max: 15.0}
+  - {metric: toparlanma_s,  signal: roll,    event: 1, esik: 2.0, tut: 5.0, max: 60.0}
+  - {metric: takip_maks,    signal: heading, window: [110, 140], source: kestirim, max: 3.0}

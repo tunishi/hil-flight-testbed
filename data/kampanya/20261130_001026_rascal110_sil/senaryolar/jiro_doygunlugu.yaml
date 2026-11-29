@@ -1,0 +1,13 @@
+name: jiro_doygunlugu
+description: Jiroskop 20 s boyunca ±10 °/s'de kırpılır (yanlış ölçek ayarı gibi); bu sırada +30° dönüş. Dönüş girişindeki yatış hızı sınırı aşar.
+criteria_version: 1
+seed: 42
+duration: 120
+events:
+  - {t: 38, type: gyro_saturation, value: 10, duration: 20}
+  - {t: 40, type: heading_step, value: 30}
+criteria:
+  - {metric: kestirim_maks, signal: roll,    window: [38, 120], max: 10.0}
+  - {metric: mutlak_maks,   signal: roll,    window: [38, 120], max: 35.0}
+  - {metric: takip_maks,    signal: irtifa,  window: [38, 120], max: 5.0}
+  - {metric: takip_maks,    signal: heading, window: [90, 120], source: kestirim, max: 3.0}

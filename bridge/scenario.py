@@ -19,10 +19,26 @@ Dosya biçimi:
       - {t: 60, type: airspeed_step, value: 3}       # m/s
       - {t: 60, type: gyro_bias, value: 2, axis: roll}   # °/s, kalıcı
       - {t: 60, type: gps_loss, duration: 10}        # s
+      - {t: 60, type: imu_freeze, duration: 3}       # jiro + ivme son değerde takılı
+      - {t: 60, type: gyro_saturation, value: 10, duration: 10}   # jiro ±10 °/s'de kırpılır
+      - {t: 60, type: actuator_stuck, axis: aileron, duration: 10}  # yüzey o anki değerinde
+      - {t: 60, type: packet_loss, value: 5, duration: 30}   # tiklerin %5'i karta gitmez
+      - {t: 60, type: packet_delay, value: 50, duration: 30} # kumanda FG'ye 50 ms geç
+      - {t: 60, type: crc_error, value: 5, duration: 30}     # çerçevelerin %5'i bozuk (HIL)
     criteria: [...]          # tests/kriterler.py
 
 Olay zamanı kayıt başından saniyedir. Hedef olayları otopilot devredeyken
 uygulanır (devreye giriş align_time + 1 s'de); arızalar zamanında başlar.
+`duration` verilmeyen arıza kalıcıdır (gyro_bias hep kalıcı).
+
+Arızaların bindirildiği yer (Karar 2: kart ve otopilot habersiz):
+  sensör modeli   gyro_bias, gps_loss, imu_freeze, gyro_saturation
+  köprü ↔ kart    packet_loss (paket hiç yollanmaz, kart o tik adım atmaz),
+                  crc_error (HIL: sensör çerçevesinin bir baytı bozulur, kart CRC
+                  hatası sayıp reddeder; SIL'de CRC olmadığından paket kaybıyla aynı)
+  köprü → FG      actuator_stuck (yüzey kilitlendiği andaki değerde kalır),
+                  packet_delay (kartın kumandası FG'ye N ms geç uygulanır)
+Paket kaybı/bozulması kendi rastgele akışından seçilir (seed, akış 100).
 """
 import math
 from dataclasses import dataclass, field
@@ -31,12 +47,44 @@ import numpy as np
 import yaml
 
 TARGET_EVENTS = ("altitude_step", "heading_step", "airspeed_step")
-FAULT_EVENTS = ("gyro_bias", "gps_loss")
+FAULT_EVENTS = ("gyro_bias", "gps_loss", "imu_freeze", "gyro_saturation", "actuator_stuck",
+                "packet_loss", "packet_delay", "crc_error")
 AXES = {"roll": 0, "pitch": 1, "yaw": 2}
+SURFACES = {"aileron": 0, "elevator": 1, "rudder": 2, "throttle": 3}
 
 # "fault" sütunu bit maskesi (kayıt ve grafik bununla okur).
 FAULT_BIAS = 1
 FAULT_GPS = 2
+FAULT_IMU_FREEZE = 4
+FAULT_SATURATION = 8
+FAULT_STUCK = 16
+FAULT_PKT_LOSS = 32
+FAULT_PKT_DELAY = 64
+FAULT_CRC = 128
+FAULT_BITS = {"gyro_bias": FAULT_BIAS, "gps_loss": FAULT_GPS, "imu_freeze": FAULT_IMU_FREEZE,
+              "gyro_saturation": FAULT_SATURATION, "actuator_stuck": FAULT_STUCK,
+              "packet_loss": FAULT_PKT_LOSS, "packet_delay": FAULT_PKT_DELAY, "crc_error": FAULT_CRC}
+FAULT_NAMES = {FAULT_BIAS: "jiro bias", FAULT_GPS: "GPS kaybı", FAULT_IMU_FREEZE: "IMU donması",
+               FAULT_SATURATION: "jiro doygunluğu", FAULT_STUCK: "aktüatör kilitli",
+               FAULT_PKT_LOSS: "paket kaybı", FAULT_PKT_DELAY: "paket gecikmesi", FAULT_CRC: "bozuk CRC"}
+
+
+def fault_names(mask):
+    return [n for bit, n in FAULT_NAMES.items() if int(mask) & bit]
+
+
+@dataclass
+class Faults:
+    """t anındaki etkin arızalar (sil_fly.py her tikte uygular)."""
+    mask: int = 0
+    gyro_bias: np.ndarray = field(default_factory=lambda: np.zeros(3))   # rad/s
+    gps_lost: bool = False
+    imu_frozen: bool = False
+    gyro_limit: float = 0.0          # rad/s, 0 = kırpma yok
+    stuck: tuple = ()                # kilitli yüzey indeksleri (SURFACES)
+    loss_pct: float = 0.0
+    delay_ms: float = 0.0
+    crc_pct: float = 0.0
 
 
 @dataclass
@@ -53,6 +101,16 @@ class Event:
             raise ValueError(f"bilinmeyen olay turu: {self.type}")
         if self.type == "gyro_bias" and self.axis not in AXES:
             raise ValueError(f"gyro_bias ekseni roll/pitch/yaw olmali: {self.axis}")
+        if self.type == "actuator_stuck" and self.axis not in SURFACES:
+            raise ValueError(f"actuator_stuck yuzeyi {'/'.join(SURFACES)} olmali (axis): {self.axis}")
+        if self.type in ("gyro_saturation", "packet_loss", "packet_delay", "crc_error") and self.value <= 0:
+            raise ValueError(f"{self.type}: value > 0 olmali")
+        if self.type in ("packet_loss", "crc_error") and self.value > 100:
+            raise ValueError(f"{self.type}: value yuzde, <= 100")
+
+    def active(self, t):
+        """Arıza t anında etkin mi (duration 0 = kalıcı)."""
+        return t >= self.t and (self.duration <= 0 or t < self.t + self.duration)
 
 
 @dataclass
@@ -83,20 +141,32 @@ class Scenario:
                 log(f"  t={t:6.1f} s  hiz adimi {ev.value:+.1f} m/s: hedef {tgt[2]:.1f} m/s")
 
     def faults(self, t):
-        """(bit maskesi, jiroskoba eklenecek bias [rad/s], GPS kayıp mı) — t anında."""
-        mask = 0
-        bias = np.zeros(3)
-        gps = False
+        """t anındaki etkin arızalar (Faults)."""
+        f = Faults()
+        stuck = []
         for ev in self.events:
-            if t < ev.t:
+            if ev.type not in FAULT_EVENTS or not ev.active(t):
                 continue
+            f.mask |= FAULT_BITS[ev.type]
             if ev.type == "gyro_bias":
-                mask |= FAULT_BIAS
-                bias[AXES[ev.axis]] += math.radians(ev.value)
-            elif ev.type == "gps_loss" and t < ev.t + ev.duration:
-                mask |= FAULT_GPS
-                gps = True
-        return mask, bias, gps
+                f.gyro_bias[AXES[ev.axis]] += math.radians(ev.value)
+            elif ev.type == "gps_loss":
+                f.gps_lost = True
+            elif ev.type == "imu_freeze":
+                f.imu_frozen = True
+            elif ev.type == "gyro_saturation":
+                lim = math.radians(ev.value)
+                f.gyro_limit = lim if f.gyro_limit == 0 else min(f.gyro_limit, lim)
+            elif ev.type == "actuator_stuck":
+                stuck.append(SURFACES[ev.axis])
+            elif ev.type == "packet_loss":
+                f.loss_pct = max(f.loss_pct, ev.value)
+            elif ev.type == "packet_delay":
+                f.delay_ms = max(f.delay_ms, ev.value)
+            elif ev.type == "crc_error":
+                f.crc_pct = max(f.crc_pct, ev.value)
+        f.stuck = tuple(sorted(set(stuck)))
+        return f
 
     def bias_label(self):
         """Grafik etiketi için ilk gyro_bias olayı (yoksa None)."""

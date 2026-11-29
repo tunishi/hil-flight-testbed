@@ -1,0 +1,13 @@
+name: aktuator_kilit
+description: Aileron düz uçuşta 10 s o anki değerinde kilitlenir; kilitliyken +30° dönüş istenir. Uçak kararlı kalmalı, kilit açılınca birikmiş integral sıçrama yapmamalı.
+criteria_version: 1
+seed: 42
+duration: 120
+events:
+  - {t: 40, type: actuator_stuck, axis: aileron, duration: 10}
+  - {t: 42, type: heading_step, value: 30}
+criteria:
+  - {metric: mutlak_maks,   signal: roll,    window: [40, 120], max: 35.0}
+  - {metric: takip_maks,    signal: irtifa,  window: [40, 120], max: 10.0}
+  - {metric: asim_yuzde,    signal: heading, event: 1, source: kestirim, span: 78, max: 25.0}
+  - {metric: takip_maks,    signal: heading, window: [90, 120], source: kestirim, max: 3.0}

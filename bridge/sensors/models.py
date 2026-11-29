@@ -193,6 +193,11 @@ class SensorSuite:
         # rastgele diziler arızalı ve arızasız koşuda aynı kalsın (Karar 11).
         self.gyro_fault = np.zeros(3)     # jiroskop çıktısına eklenen ani bias [rad/s]
         self.gps_lost = False             # True: GPS fix yok, mesaj güncellenmez
+        # True: IMU (jiro + ivme) son değerinde takılı. Damga ilerler, geçerli
+        # görünür: donmuş yonga sürücüye "taze" ama aynı değeri verir, otopilot
+        # bunu zaman damgasından anlayamaz (en sinsi hâli).
+        self.imu_frozen = False
+        self.gyro_limit = 0.0             # >0: jiroskop ±limit'te kırpılır [rad/s] (doygunluk)
 
     def _due(self, name, tick):
         last = self.last_tick[name]
@@ -210,10 +215,16 @@ class SensorSuite:
 
         # gyro ve accel aynı IMU yongası: aynı anda örneklenir, tek damga.
         if self._due("gyro", tick):
-            m.gyro = tuple(float(x) for x in self.gyro.sample(truth.gyro) + self.gyro_fault)
+            g = self.gyro.sample(truth.gyro) + self.gyro_fault
+            if self.gyro_limit > 0:
+                g = np.clip(g, -self.gyro_limit, self.gyro_limit)
+            if not self.imu_frozen:
+                m.gyro = tuple(float(x) for x in g)
             m.imu_t_us = t_us
         if self._due("accel", tick):
-            m.accel = tuple(float(x) for x in self.accel.sample(truth.accel))
+            a = self.accel.sample(truth.accel)
+            if not self.imu_frozen:
+                m.accel = tuple(float(x) for x in a)
         if self._due("mag", tick):
             m.mag = tuple(float(x) for x in self.mag.sample(truth.mag))
             m.mag_t_us = t_us

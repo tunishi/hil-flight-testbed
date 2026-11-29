@@ -1,0 +1,27 @@
+senaryo,kayit,kriter,deger,esik,sonuc
+imu_donmasi (v1),data/hil/hil_seed42_20261130_001416.csv,mutlak_maks roll [41–140 s],179.1786,<= 45,KALDI
+imu_donmasi (v1),data/hil/hil_seed42_20261130_001416.csv,takip_maks irtifa [41–140 s],490.20525340153347,<= 15,KALDI
+imu_donmasi (v1),data/hil/hil_seed42_20261130_001416.csv,toparlanma_s roll olay 1 < 2 °,72.50069970000004,<= 60,KALDI
+imu_donmasi (v1),data/hil/hil_seed42_20261130_001416.csv,takip_maks heading (kestirim) [110–140 s],5.93502541221693,<= 3,KALDI
+jiro_doygunlugu (v1),data/hil/hil_seed42_20261130_001658.csv,kestirim_maks roll [38–120 s],179.60850084648962,<= 10,KALDI
+jiro_doygunlugu (v1),data/hil/hil_seed42_20261130_001658.csv,mutlak_maks roll [38–120 s],179.5694,<= 35,KALDI
+jiro_doygunlugu (v1),data/hil/hil_seed42_20261130_001658.csv,takip_maks irtifa [38–120 s],497.35306686099887,<= 5,KALDI
+jiro_doygunlugu (v1),data/hil/hil_seed42_20261130_001658.csv,takip_maks heading (kestirim) [90–120 s],105.04331057114973,<= 3,KALDI
+aktuator_kilit (v1),data/hil/hil_seed42_20261130_001939.csv,mutlak_maks roll [40–120 s],28.8649,<= 35,GEÇTİ
+aktuator_kilit (v1),data/hil/hil_seed42_20261130_001939.csv,takip_maks irtifa [40–120 s],0.6642224011918643,<= 10,GEÇTİ
+aktuator_kilit (v1),data/hil/hil_seed42_20261130_001939.csv,asim_yuzde heading (kestirim) olay 1,9.236786339523073,<= 25,GEÇTİ
+aktuator_kilit (v1),data/hil/hil_seed42_20261130_001939.csv,takip_maks heading (kestirim) [90–120 s],0.4795074353176574,<= 3,GEÇTİ
+paket_kaybi (v1),data/hil/hil_seed42_20261130_002300.csv,asim_yuzde irtifa olay 1,1.9402827655239818,<= 10,GEÇTİ
+paket_kaybi (v1),data/hil/hil_seed42_20261130_002300.csv,oturma_s irtifa olay 1,25.43981169999961,<= 40,GEÇTİ
+paket_kaybi (v1),data/hil/hil_seed42_20261130_002300.csv,asim_yuzde heading (kestirim) olay 2,1.9645700937242827,<= 10,GEÇTİ
+paket_kaybi (v1),data/hil/hil_seed42_20261130_002300.csv,kestirim_maks roll [30–160 s],0.9486779479493066,<= 5,GEÇTİ
+paket_kaybi (v1),data/hil/hil_seed42_20261130_002300.csv,kestirim_maks pitch [30–160 s],0.39217330749548296,<= 5,GEÇTİ
+paket_gecikmesi (v1),data/hil/hil_seed42_20261130_002626.csv,asim_yuzde irtifa olay 1,2.0688286634367614,<= 15,GEÇTİ
+paket_gecikmesi (v1),data/hil/hil_seed42_20261130_002626.csv,oturma_s irtifa olay 1,23.929967200000192,<= 45,GEÇTİ
+paket_gecikmesi (v1),data/hil/hil_seed42_20261130_002626.csv,asim_yuzde heading (kestirim) olay 2,-165.9570877580622,<= 15,GEÇTİ
+paket_gecikmesi (v1),data/hil/hil_seed42_20261130_002626.csv,takip_rms irtifa [100–160 s],98.14662355114008,<= 2,KALDI
+bozuk_crc (v1),data/hil/hil_seed42_20261130_002948.csv,asim_yuzde irtifa olay 1,1.840626360521136,<= 10,GEÇTİ
+bozuk_crc (v1),data/hil/hil_seed42_20261130_002948.csv,oturma_s irtifa olay 1,26.479993899999954,<= 40,GEÇTİ
+bozuk_crc (v1),data/hil/hil_seed42_20261130_002948.csv,asim_yuzde heading (kestirim) olay 2,2.6571057409690457,<= 10,GEÇTİ
+bozuk_crc (v1),data/hil/hil_seed42_20261130_002948.csv,kestirim_maks roll [30–160 s],2.868569365687108,<= 5,GEÇTİ
+bozuk_crc (v1),data/hil/hil_seed42_20261130_002948.csv,kestirim_maks pitch [30–160 s],0.594687842259134,<= 5,GEÇTİ

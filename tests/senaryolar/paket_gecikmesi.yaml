@@ -1,0 +1,14 @@
+name: paket_gecikmesi
+description: 130 s boyunca kartın kumandası FlightGear'a 50 ms geç uygulanır (5 tik taşıma gecikmesi); bu sırada +50 m ve +30° adımları. Kararlılık payı yetmeli.
+criteria_version: 1
+seed: 42
+duration: 160
+events:
+  - {t: 30, type: packet_delay, value: 50, duration: 130}
+  - {t: 40, type: altitude_step, value: 50}
+  - {t: 100, type: heading_step, value: 30}
+criteria:
+  - {metric: asim_yuzde,    signal: irtifa,  event: 1, span: 60, max: 15.0}
+  - {metric: oturma_s,      signal: irtifa,  event: 1, span: 60, max: 45.0}
+  - {metric: asim_yuzde,    signal: heading, event: 2, source: kestirim, span: 60, max: 15.0}
+  - {metric: takip_rms,     signal: irtifa,  window: [100, 160], max: 2.0}

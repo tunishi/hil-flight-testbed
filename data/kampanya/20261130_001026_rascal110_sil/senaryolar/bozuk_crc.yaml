@@ -1,0 +1,15 @@
+name: bozuk_crc
+description: 130 s boyunca sensör çerçevelerinin %5'i bozuk gider; kart CRC hatası sayıp reddeder, köprü zaman aşımında son kumandayı korur (HIL). SIL'de CRC yok, paket kaybıyla aynı. Bu sırada +50 m ve +30° adımları.
+criteria_version: 1
+seed: 42
+duration: 160
+events:
+  - {t: 30, type: crc_error, value: 5, duration: 130}
+  - {t: 40, type: altitude_step, value: 50}
+  - {t: 100, type: heading_step, value: 30}
+criteria:
+  - {metric: asim_yuzde,    signal: irtifa,  event: 1, span: 60, max: 10.0}
+  - {metric: oturma_s,      signal: irtifa,  event: 1, span: 60, max: 40.0}
+  - {metric: asim_yuzde,    signal: heading, event: 2, source: kestirim, span: 60, max: 10.0}
+  - {metric: kestirim_maks, signal: roll,    window: [30, 160], max: 5.0}
+  - {metric: kestirim_maks, signal: pitch,   window: [30, 160], max: 5.0}
