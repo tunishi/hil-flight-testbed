@@ -5,18 +5,16 @@ kriterleri), seçilenleri SIL ya da HIL'de koşturma.
 Koşum tests/kosucu.py'dir (komut satırındakiyle aynı; kampanya buradan
 tıklanarak değil kosucu ile koşulur kuralı bozulmaz, arayüz yalnız onu çağırır).
 Sonuç tablosu bitince burada gösterilir ve Kayıtlar sekmesinde açılabilir.
-"Serbest uçuş" senaryosuz bir sil_fly.py uçuşudur: canlı sekmeden emirle
-yönetilir (demo ve deneme için).
+Tek uçuş (serbest ya da tek senaryo) Uçuş sekmesinden başlatılır; ikisi aynı
+süreç yöneticisini (gcs/runner.py) paylaşır, aynı anda tek koşu.
 """
 import csv
 import glob
 import os
-import re
-import subprocess
-import sys
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 
+from gcs import runner as rn
 from gcs.common import ROOT, mono_font, section
 
 import aircraft  # noqa: E402
@@ -54,16 +52,17 @@ class ScenarioTab(QtWidgets.QWidget):
     flight_started = QtCore.pyqtSignal()
     run_finished = QtCore.pyqtSignal()
 
-    def __init__(self, parent=None):
+    def __init__(self, runner, parent=None):
         super().__init__(parent)
-        self.proc = None
-        self.abort = False
-        self.out_dir = None
+        self.runner = runner
+        self.mine = False          # koşuyu bu sekme mi başlattı
 
         lay = QtWidgets.QHBoxLayout(self)
         # sol: liste
         left = QtWidgets.QVBoxLayout()
-        left.addWidget(QtWidgets.QLabel("Senaryolar (tests/senaryolar) — koşturmak için işaretle"))
+        head = QtWidgets.QLabel("Senaryolar (tests/senaryolar) — koşturmak için işaretle")
+        head.setWordWrap(True)   # uzun etiket pencereyi genişletmesin (gösteri düzeni)
+        left.addWidget(head)
         self.list = QtWidgets.QListWidget()
         self.list.currentItemChanged.connect(self._show)
         left.addWidget(self.list, 1)
@@ -89,21 +88,18 @@ class ScenarioTab(QtWidgets.QWidget):
         self.mode_sil.setChecked(True)
         g.addWidget(self.mode_sil, 1, 0)
         g.addWidget(self.mode_hil, 1, 1)
-        fg = QtWidgets.QPushButton("FlightGear'ı aç")
-        fg.setToolTip("flightgear/start_fg.py --ucak <seçili uçak>; açılması ~1 dk")
-        fg.clicked.connect(self._open_fg)
-        g.addWidget(fg, 2, 0, 1, 2)
+        note = QtWidgets.QLabel("FlightGear açık olmalı. Tek uçuş için Uçuş sekmesi.")
+        note.setWordWrap(True)
+        note.setStyleSheet("color: #6b6b66;")
+        g.addWidget(note, 2, 0, 1, 2)
         self.run_btn = QtWidgets.QPushButton("İşaretlileri koş (kampanya)")
-        self.run_btn.setStyleSheet("font-weight: bold; padding: 6px;")
+        self.run_btn.setObjectName("primary")
         self.run_btn.clicked.connect(self.run_campaign)
         g.addWidget(self.run_btn, 3, 0, 1, 2)
-        self.free_btn = QtWidgets.QPushButton("Serbest uçuş (emirle, Canlı sekmeden)")
-        self.free_btn.clicked.connect(self.run_free)
-        g.addWidget(self.free_btn, 4, 0, 1, 2)
         self.stop_btn = QtWidgets.QPushButton("Durdur")
         self.stop_btn.setEnabled(False)
-        self.stop_btn.clicked.connect(self.stop)
-        g.addWidget(self.stop_btn, 5, 0, 1, 2)
+        self.stop_btn.clicked.connect(self.runner.stop)
+        g.addWidget(self.stop_btn, 4, 0, 1, 2)
         left.addWidget(run)
         leftw = QtWidgets.QWidget()
         leftw.setLayout(left)
@@ -134,15 +130,28 @@ class ScenarioTab(QtWidgets.QWidget):
         self.crit.horizontalHeader().setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Stretch)
         self.crit.verticalHeader().hide()
         self.crit.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
-        dl.addWidget(QtWidgets.QLabel("Kabul kriterleri (koşudan önce yazılır, sonradan değiştirilmez)"))
+        crit_lab = QtWidgets.QLabel("Kabul kriterleri (koşudan önce yazılır, sonradan değiştirilmez)")
+        crit_lab.setWordWrap(True)
+        dl.addWidget(crit_lab)
         dl.addWidget(self.crit, 2)
         right.addWidget(det)
 
+        logw = QtWidgets.QWidget()
+        lv = QtWidgets.QVBoxLayout(logw)
+        lv.setContentsMargins(0, 0, 0, 0)
+        self.log_btn = QtWidgets.QPushButton("▸ koşum günlüğü")
+        self.log_btn.setObjectName("quiet")
+        self.log_btn.setCheckable(True)
+        lv.addWidget(self.log_btn)
         self.log = QtWidgets.QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setFont(mono_font(8))
         self.log.setMaximumBlockCount(5000)
-        right.addWidget(self.log)
+        self.log.setVisible(False)
+        lv.addWidget(self.log, 1)
+        self.log_btn.toggled.connect(lambda on: (self.log.setVisible(on),
+                                                 self.log_btn.setText(("▾" if on else "▸") + " koşum günlüğü")))
+        right.addWidget(logw)
 
         res = QtWidgets.QWidget()
         rl = QtWidgets.QVBoxLayout(res)
@@ -161,6 +170,9 @@ class ScenarioTab(QtWidgets.QWidget):
         lay.addWidget(right, 1)
 
         self.reload()
+        runner.output.connect(self._line)
+        runner.phase_changed.connect(lambda ph: self._busy(bool(ph)))
+        runner.finished.connect(self._finished)
 
     # --- liste ---
     def reload(self):
@@ -213,93 +225,32 @@ class ScenarioTab(QtWidgets.QWidget):
         return [self.list.item(i).data(QtCore.Qt.ItemDataRole.UserRole) for i in range(self.list.count())
                 if self.list.item(i).checkState() == QtCore.Qt.CheckState.Checked]
 
-    def _open_fg(self):
-        subprocess.Popen([sys.executable, os.path.join(ROOT, "flightgear", "start_fg.py"),
-                          "--ucak", self.ucak.currentText()], cwd=ROOT,
-                         creationflags=subprocess.CREATE_NEW_CONSOLE)
-        self.log.appendPlainText(f"FlightGear açılıyor ({self.ucak.currentText()}); hazır olması ~1 dk.")
-
     def run_campaign(self):
         paths = self._checked()
         if not paths:
             QtWidgets.QMessageBox.information(self, "Senaryo yok", "Koşturmak için en az bir senaryo işaretle.")
             return
-        args = [os.path.join(ROOT, "tests", "kosucu.py"), "--ucak", self.ucak.currentText()]
-        if self.mode_hil.isChecked():
-            args.append("--hil")
-        args += [os.path.splitext(os.path.basename(p))[0] for p in paths]
-        self._start(args, f"kampanya: {len(paths)} senaryo")
-
-    def run_free(self):
-        args = [os.path.join(ROOT, "bridge", "tools", "sil_fly.py"), "--ucak", self.ucak.currentText(),
-                "--sure", "0", "--irtifa-adim", "-1", "--heading-adim", "-1", "--fg-reset", "--hazirlikta-duzle"]
-        if self.mode_hil.isChecked():
-            args.append("--hil")
-        self._start(args, "serbest uçuş (bitirmek için Canlı > Uçuşu bitir)")
-
-    def _start(self, args, label):
-        if self.proc is not None:
-            return
-        self.abort = False
-        self.out_dir = None
+        step = rn.scenario_step(self.ucak.currentText(), self.mode_hil.isChecked(),
+                                [os.path.splitext(os.path.basename(p))[0] for p in paths], mavlink=False)
         self.log.clear()
-        self.log.appendPlainText(f"== {label}\n$ python {' '.join(os.path.relpath(a, ROOT) if os.path.isabs(a) else a for a in args)}\n")
-        p = QtCore.QProcess(self)
-        env = QtCore.QProcessEnvironment.systemEnvironment()
-        env.insert("PYTHONIOENCODING", "utf-8")
-        env.insert("PYTHONUNBUFFERED", "1")
-        p.setProcessEnvironment(env)
-        p.setWorkingDirectory(ROOT)
-        p.setProcessChannelMode(QtCore.QProcess.ProcessChannelMode.MergedChannels)
-        p.readyReadStandardOutput.connect(self._read)
-        p.finished.connect(self._finished)
-        self.proc = p
-        self._busy(True)
-        p.start(sys.executable, ["-u", *args])
-        self.flight_started.emit()
+        self.mine = self.runner.start([step], f"kampanya: {len(paths)} senaryo")
+        if self.mine:
+            self.flight_started.emit()
 
     def _busy(self, on):
         self.run_btn.setEnabled(not on)
-        self.free_btn.setEnabled(not on)
         self.stop_btn.setEnabled(on)
 
-    def _read(self):
-        text = bytes(self.proc.readAllStandardOutput()).decode("utf-8", errors="replace")
-        for line in text.splitlines():
-            self.log.appendPlainText(line)
-            m = re.search(r"Sonuc: (data[\\/]kampanya[\\/]\S+)", line)
-            if m:
-                self.out_dir = os.path.join(ROOT, m.group(1))
-            if self.abort and line.startswith("=== ["):
-                self._kill()     # durdurulmuş kampanya bir sonraki senaryoya geçmesin
+    def _line(self, line):
+        self.log.appendPlainText(line)
 
-    def stop(self):
-        """Köprüye "bitir" emri: uçuş kaydını yazıp kapanır. Kampanyada sonraki senaryo başlatılmaz."""
-        import json
-        import socket
-        from gcs.common import CMD_ADDR
-        socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(json.dumps({"cmd": "stop"}).encode(), CMD_ADDR)
-        self.abort = True
-        self.log.appendPlainText("\n== durdur: köprüye bitir emri yollandı (kayıt yazılıyor)")
-        # Köprü henüz uçuşa başlamadıysa (FG bekleniyor vb.) emir boşa gider; 15 s sonra zorla kapat.
-        QtCore.QTimer.singleShot(15000, lambda: self.proc is not None and self.abort and self._kill())
-
-    def _kill(self):
-        if self.proc is None:
-            return
-        subprocess.run(["taskkill", "/PID", str(self.proc.processId()), "/T", "/F"],
-                       capture_output=True)
-        self.log.appendPlainText("== süreç durduruldu")
-
-    def _finished(self, code, _status):
-        self._read()
-        self.proc = None
-        self._busy(False)
-        self.log.appendPlainText(f"\n== bitti (çıkış {code})")
+    def _finished(self, code, out_dir):
         self.run_finished.emit()
-        if self.out_dir and os.path.exists(os.path.join(self.out_dir, "sonuc.csv")):
-            self.show_result(self.out_dir)
-            self.campaign_done.emit(self.out_dir)
+        if out_dir:
+            self.show_result(out_dir)
+            if self.mine:
+                self.campaign_done.emit(out_dir)
+        self.mine = False
 
     def show_result(self, out_dir):
         fill_result_table(self.result, os.path.join(out_dir, "sonuc.csv"))

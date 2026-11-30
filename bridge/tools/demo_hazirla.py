@@ -1,18 +1,22 @@
 """
 Gösteri hazırlığı: tek komutla FlightGear, QGroundControl ve canlı grafik
-penceresini açar, ekrana dizer, kartı kontrol eder. Uçuşu başlatmaz; sonunda
-komutu yazar (flightgear\\demo_ucus.bat).
+penceresini (ya da --gcs ile yer istasyonunu) açar, ekrana dizer, kartı kontrol
+eder. Uçuşu başlatmaz; onu çağıran bat başlatır (flightgear\\gosteri.bat,
+flightgear\\demo_ucus.bat).
 
 Düzen: sol üst FlightGear, sol alt QGroundControl, sağ üst canlı grafik, sağ alt
-uçuş terminali (demo_ucus.bat başlığı "HIL UCUS"; olaylar burada akar).
+uçuş terminali (bat başlığı "HIL UCUS"; olaylar burada akar). --gcs ile sağda
+tüm yükseklikte yer istasyonu; terminal hazırlık boyunca onun alt kısmında,
+uçuş başlayınca sil_fly.py --konsol-kucult ile iner.
 
 QGC her seferinde yeniden başlatılır: yayın kesilince aracı "Comms Lost"ta
 tutuyor ve aynı sysid'li yeni yayını kabul etmiyor (DESIGN.md, QGC tuzakları).
 QGC AutoConnect ayarında yalnız UDP açık olmalı, yoksa kartın COM portunu kapar.
 
 Kullanım:
-  python bridge/tools/demo_hazirla.py            # eksikleri açar, QGC'yi yeniler
-  python bridge/tools/demo_hazirla.py --dizme    # yalnız pencereleri yeniden dizer
+  python bridge/tools/demo_hazirla.py --ucak rascal110         # eksikleri açar, QGC'yi yeniler
+  python bridge/tools/demo_hazirla.py --ucak rascal110 --gcs   # canlı grafik yerine yer istasyonu
+  python bridge/tools/demo_hazirla.py --dizme [--gcs]          # yalnız pencereleri yeniden dizer
 """
 import argparse
 import ctypes
@@ -27,7 +31,9 @@ import serial.tools.list_ports
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 QGC = r"C:\Program Files\QGroundControl\bin\QGroundControl.exe"
-FG_BAT = os.path.join(ROOT, "flightgear", "start_hil_havada.bat")
+FG_START = os.path.join(ROOT, "flightgear", "start_fg.py")
+GCS_APP = os.path.join(ROOT, "gcs", "app.py")
+GCS_TITLE = "HIL Yer İstasyonu"
 FG_TELNET = 5500
 VIEW_TITLE = "canlı uçuş"     # demo_view.py'nin başlığı; uçuş konsolunun başlığı da "HIL" ile başlıyor
 user32 = ctypes.windll.user32
@@ -70,6 +76,10 @@ def view_win():
     return find(lambda t: VIEW_TITLE in t)
 
 
+def gcs_win():
+    return find(lambda t: t == GCS_TITLE)
+
+
 def console_win():
     return find(lambda t: t.startswith("HIL UCUS"))
 
@@ -90,17 +100,27 @@ def wait_win(fn, what, timeout):
     return None
 
 
-def arrange():
+def arrange(gcs=False):
     user32.SetProcessDPIAware()
     w, h = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
     bar = 48                       # görev çubuğu payı
-    left = w // 2
     usable = h - bar
-    top_h = usable * 11 // 20      # sol: FlightGear üstte biraz büyük
-    view_h = usable * 7 // 10      # sağ: grafik büyük, terminal altta
-    layout = ((fg_win(), 0, 0, left, top_h), (qgc_win(), 0, top_h, left, usable - top_h),
-              (view_win(), left, 0, w - left, view_h),
-              (console_win(), left, view_h, w - left, usable - view_h))   # son: q için odak terminalde
+    if gcs:
+        # Yer istasyonu yan paneliyle geniş: sağda %55, tüm yükseklik. Terminal
+        # hazırlıkta onun altına biner (motor/hizalama mesajları), uçuşta iner.
+        left = w * 9 // 20
+        top_h = usable // 2
+        con_h = usable // 4
+        layout = ((fg_win(), 0, 0, left, top_h), (qgc_win(), 0, top_h, left, usable - top_h),
+                  (gcs_win(), left, 0, w - left, usable),
+                  (console_win(), left, usable - con_h, w - left, con_h))
+    else:
+        left = w // 2
+        top_h = usable * 11 // 20      # sol: FlightGear üstte biraz büyük
+        view_h = usable * 7 // 10      # sağ: grafik büyük, terminal altta
+        layout = ((fg_win(), 0, 0, left, top_h), (qgc_win(), 0, top_h, left, usable - top_h),
+                  (view_win(), left, 0, w - left, view_h),
+                  (console_win(), left, view_h, w - left, usable - view_h))   # son: q için odak terminalde
     for hw, x, y, cw, ch in layout:
         if hw:
             user32.ShowWindow(hw, 9)           # SW_RESTORE
@@ -113,24 +133,29 @@ def arrange():
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dizme", action="store_true", help="yalniz pencereleri diz")
+    ap.add_argument("--ucak", default="rascal110", help="FlightGear kapaliysa bu ucakla acilir")
+    ap.add_argument("--gcs", action="store_true", help="canli grafik yerine yer istasyonu (gcs/app.py)")
+    ap.add_argument("--kart-sart", action="store_true", help="kart yoksa hicbir sey acmadan cik (kod 1)")
     args = ap.parse_args()
     if args.dizme:
-        arrange()
+        arrange(args.gcs)
         return
 
     ports = [p for p in serial.tools.list_ports.comports() if p.vid == 0x0483 and p.pid == 0x5740]
     print(f"  kart: {ports[0].device} bulundu" if ports else
           "  !!!!! KART YOK: USB kablosunu tak, firmware otopilot derlemesi olmali")
+    if not ports and args.kart_sart:
+        sys.exit(1)
 
     if running("fgfs.exe"):
         print("  FlightGear zaten acik (motor autostart ucus betiginde)")
     else:
-        print("  FlightGear aciliyor...")
+        print(f"  FlightGear aciliyor ({args.ucak})...")
         # Konsolu simge durumunda: açık kalırsa grafiklerin üstüne biniyor.
         si = subprocess.STARTUPINFO()
         si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         si.wShowWindow = 7       # SW_SHOWMINNOACTIVE
-        subprocess.Popen(["cmd", "/c", FG_BAT], cwd=os.path.dirname(FG_BAT), startupinfo=si,
+        subprocess.Popen([sys.executable, FG_START, "--ucak", args.ucak], cwd=ROOT, startupinfo=si,
                          creationflags=subprocess.CREATE_NEW_CONSOLE, stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if running("QGroundControl.exe"):
@@ -139,27 +164,55 @@ def main():
         time.sleep(2)
     subprocess.Popen([QGC], cwd=os.path.dirname(QGC), stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if not view_win():
+    if args.gcs:
+        # İkisi de UDP 5600'ü dinler; açık canlı grafik yer istasyonunu sağır bırakır.
+        hv = view_win()
+        if hv:
+            print("  canli grafik penceresi kapatiliyor (UDP 5600 yer istasyonuna)")
+            user32.PostMessageW(hv, 0x0010, 0, 0)     # WM_CLOSE
+            time.sleep(1.5)
+        if not gcs_win():
+            subprocess.Popen([sys.executable, GCS_APP], cwd=ROOT, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    elif not view_win():
         subprocess.Popen([sys.executable, os.path.join(ROOT, "bridge", "tools", "demo_view.py")], cwd=ROOT, stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     wait_win(fg_win, "FlightGear", 120)
     wait_win(qgc_win, "QGroundControl", 60)
-    wait_win(view_win, "canli grafik", 30)
-    time.sleep(3)
-    arrange()
-
-    t0 = time.time()
-    while time.time() - t0 < 180:
-        try:
-            socket.create_connection(("127.0.0.1", FG_TELNET), timeout=1).close()
-            print("  FlightGear telnet hazir")
-            break
-        except OSError:
-            time.sleep(1)
+    if args.gcs:
+        wait_win(gcs_win, "yer istasyonu", 30)
     else:
-        print("  !!!!! FlightGear telnet'i acilmadi")
-    print("\n  Hazir olunca: flightgear\\demo_ucus.bat")
+        wait_win(view_win, "canli grafik", 30)
+    time.sleep(3)
+    arrange(args.gcs)
+
+    # Telnet portu FG açılırken simülasyon hazır olmadan cevap veriyor; sil_fly'ın
+    # --fg-reset'i o anda düşüyordu (2026-12-01). Sahnenin yüklendiğini bekle.
+    t0 = time.time()
+    while time.time() - t0 < 240:
+        if scenery_loaded():
+            print(f"  FlightGear hazir (sahne yuklu, {time.time() - t0:.0f} s)")
+            break
+        time.sleep(1)
+    else:
+        print("  !!!!! FlightGear 240 s icinde hazir olmadi")
+        sys.exit(1)
+    print("  hazirlik bitti, ucus basliyor")
+
+
+def scenery_loaded():
+    """FG telnet'inden /sim/sceneryloaded (açılış bitti mi)."""
+    try:
+        with socket.create_connection(("127.0.0.1", FG_TELNET), timeout=2) as s:
+            s.sendall(b"get /sim/sceneryloaded\r\n")
+            buf = b""
+            t0 = time.time()
+            while b"\n" not in buf and time.time() - t0 < 2:
+                buf += s.recv(256)
+        return b"true" in buf.lower()
+    except OSError:
+        return False
 
 
 if __name__ == "__main__":

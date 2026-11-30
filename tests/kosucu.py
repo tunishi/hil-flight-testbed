@@ -49,10 +49,10 @@ def scenario_path(name_or_path):
     return p
 
 
-def fly(path, ucak, hil):
+def fly(path, ucak, hil, mavlink=False):
     """sil_fly.py ile uçar, çıktısını ekrana aktarır, kayıt CSV'sinin yolunu döndürür."""
     cmd = [sys.executable, "-u", SIL_FLY, "--ucak", ucak, "--senaryo", path,
-           "--fg-reset", "--hazirlikta-duzle", "--mavlink-yok"] + (["--hil"] if hil else [])
+           "--fg-reset", "--hazirlikta-duzle"] + ([] if mavlink else ["--mavlink-yok"]) + (["--hil"] if hil else [])
     csv_path = None
     # Alt süreç UTF-8 yazsın (yoksa Windows konsol kod sayfası, ° ve Türkçe harfler bozulur).
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
@@ -87,6 +87,7 @@ def main():
     ap.add_argument("senaryolar", nargs="*", help="senaryo adlari ya da dosyalari (vars. tests/senaryolar/*.yaml)")
     ap.add_argument("--ucak", default="rascal110")
     ap.add_argument("--hil", action="store_true", help="otopilot kartta")
+    ap.add_argument("--mavlink", action="store_true", help="QGroundControl'e yayinla (yer istasyonundan tek senaryo)")
     ap.add_argument("--degerlendir", nargs="+", metavar="CSV",
                     help="ucmadan: var olan kayitlari basliktaki senaryoya gore degerlendir")
     args = ap.parse_args()
@@ -107,7 +108,7 @@ def main():
             sc = scn.load(p)
             print(f"\n=== [{i}/{len(paths)}] {sc.name}: {sc.description} ({sc.duration:.0f} s)")
             try:
-                runs.append((p, fly(p, ucak, args.hil)))
+                runs.append((p, fly(p, ucak, args.hil, args.mavlink)))
             except RuntimeError as e:
                 print(f"!!! {sc.name}: {e}")
                 runs.append((p, None))

@@ -118,14 +118,16 @@ class FlightPlots(pg.GraphicsLayoutWidget):
         ("Kestirim hatası", "°", [("err_roll", "roll", TRUE_C), ("err_pitch", "pitch", EST_C)]),
     ]
 
-    def __init__(self, interactive=True, parent=None):
+    def __init__(self, interactive=True, panels=None, parent=None):
+        """panels: gösterilecek panel başlıkları (None = hepsi)."""
         super().__init__(parent)
         self.setBackground("w")
         self.plots, self.curves = [], {}
         self._bands, self._events = [], []
         self.cursor_lines = []
         self.on_cursor = None
-        for i, (title, unit, curves) in enumerate(self.PANELS):
+        chosen = [pn for pn in self.PANELS if panels is None or pn[0] in panels]
+        for i, (title, unit, curves) in enumerate(chosen):
             p = self.addPlot(row=i // 2, col=i % 2)
             p.setTitle(title, size="10pt", bold=True)
             p.setLabel("left", unit)
@@ -153,6 +155,7 @@ class FlightPlots(pg.GraphicsLayoutWidget):
         t = d["t"]
         for key, c in self.curves.items():
             c.setData(t, d[key])
+
         self._set_bands(d)
 
     def _set_bands(self, d):
@@ -219,8 +222,9 @@ class FlightPlots(pg.GraphicsLayoutWidget):
                 ln.blockSignals(False)
 
 
-def banner_style(bg, pt=14):
-    return (f"background: {bg}; color: white; font: bold {pt}pt 'Segoe UI'; padding: 6px; border-radius: 4px;")
+def banner_style(bg, pt=11):
+    from gcs.theme import banner_style as bs
+    return bs(bg, pt)
 
 
 def mono_font(pt=9):
@@ -246,6 +250,4 @@ def header_of(csv_path):
 
 
 def section(title):
-    box = QtWidgets.QGroupBox(title)
-    box.setStyleSheet("QGroupBox { font-weight: bold; }")
-    return box
+    return QtWidgets.QGroupBox(title)     # görünüm gcs/theme.py QSS'inde
