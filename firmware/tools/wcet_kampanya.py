@@ -61,9 +61,10 @@ def run_one(link, path):
     ap_us, comp_us, ticks = [], [], []
     lost = 0
     prev = (0.0, 0.0, 0.0, 0)
+    prev_ctl = (0.0, 0.0, 0.0, 0.0)
     for k, r in enumerate(d.itertuples(index=False)):
         # hedefler sil_fly'daki gibi bir tik geriden (hil_parity ile aynı)
-        cmd = icd.Command(alt=prev[0], heading=prev[1], airspeed=prev[2], engaged=prev[3])
+        cmd = icd.Command(alt=prev[0], heading=prev[1], airspeed=prev[2], ctl0=prev_ctl, engaged=prev[3])
         m = sensor_from_row(r, k)
         act, _ = link.exchange_frame(icd.encode(cmd) + icd.encode(m), k, TIMEOUT_S)
         if act is None:
@@ -74,6 +75,7 @@ def run_one(link, path):
             comp_us.append(act.compute_cyc / MCU_HZ * 1e6)
             ticks.append(int(r.tick))
         tgt = (float(r.tgt_alt), float(r.tgt_hdg), float(r.tgt_spd), int(r.engaged))
+        prev_ctl = (float(r.ail), float(r.ele), float(r.rud), float(r.thr))
         # NaN hedef (kestirimsiz tik) karta gitmesin
         prev = tgt if all(not (isinstance(x, float) and math.isnan(x)) for x in tgt) else prev
     return np.array(ticks), np.array(ap_us), np.array(comp_us), lost

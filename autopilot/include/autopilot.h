@@ -56,6 +56,10 @@ typedef struct {
     float alt;              /* basınç irtifası [m] */
     float heading;          /* [rad] */
     float airspeed;         /* [m/s] */
+    float ctl0[4];          /* uçağa şu an uygulanan kumanda (aileron, elevator, rudder,
+                               throttle; FlightGear işaretleri). Yalnız devreye giriş
+                               anında okunur: integraller bununla önyüklenir
+                               (sarsıntısız devralma, cascade_preload). */
     uint32_t engaged;       /* 0: kontrol kapalı, yüzeyler nötr, integraller sıfır */
 } ap_targets;
 

@@ -75,6 +75,8 @@ void ap_init(const ap_config *cfg)
     cf_init(&g_cf);
     cascade_init(&g_ctl, &g_cfg);
     g_tg.alt = g_tg.heading = g_tg.airspeed = 0.0f;
+    for (int i = 0; i < 4; i++)
+        g_tg.ctl0[i] = 0.0f;
     g_tg.engaged = 0;
     g_was_engaged = 0;
 }
@@ -97,9 +99,10 @@ void ap_step(const ap_sensors *in, float dt, ap_output *out)
         return;
     }
     if (!g_was_engaged) {
-        /* Devreye girişte integraller sıfırdan başlar: önceki devreye almadan kalma
-         * birikim ani bir yüzey sıçraması yapmasın. */
+        /* Devreye girişte önceki devreye almadan kalma birikim atılır, integraller
+         * uçağın o anki kumandasıyla önyüklenir (sarsıntısız devralma). */
         cascade_init(&g_ctl, &g_cfg);
+        cascade_preload(&g_ctl, &g_cfg, g_tg.ctl0, &out->est);
         g_was_engaged = 1;
     }
     /* İç halka filtrenin bulduğu bias'tan arındırılmış jiroskopla çalışır. */

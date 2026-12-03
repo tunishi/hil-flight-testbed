@@ -94,14 +94,18 @@ def main():
     comp_us = []
     lost = 0
     prev_tgt = (0.0, 0.0, 0.0, 0)
+    prev_ctl = (0.0, 0.0, 0.0, 0.0)
     with McuLink(args.port) as link:
         print(f"kart: {link.port}")
         t_start = time.perf_counter()
         for k, r in enumerate(d.itertuples(index=False)):
             # sil_fly hedefleri adımdan SONRA ayarlar: k. satırın hedefi k+1. adımda
             # geçerlidir. Burada da k. adımdan önce (k-1). satırın hedefi verilir.
-            cmd = icd.Command(alt=prev_tgt[0], heading=prev_tgt[1], airspeed=prev_tgt[2], engaged=prev_tgt[3])
-            dll.set_targets(cmd.alt, cmd.heading, cmd.airspeed, engaged=bool(cmd.engaged))
+            # ctl0: o tikte uçağa giden kumanda = önceki satırın ail/ele/rud/thr'si
+            # (devreye girişte integral önyüklemesi; sil_fly ile aynı sıra).
+            cmd = icd.Command(alt=prev_tgt[0], heading=prev_tgt[1], airspeed=prev_tgt[2],
+                              ctl0=prev_ctl, engaged=prev_tgt[3])
+            dll.set_targets(cmd.alt, cmd.heading, cmd.airspeed, engaged=bool(cmd.engaged), ctl0=cmd.ctl0)
             m = sensor_from_row(r, k)
 
             act, _ = link.exchange_frame(icd.encode(cmd) + icd.encode(m), k, TIMEOUT_S)
@@ -120,6 +124,7 @@ def main():
                          e.roll, e.pitch, e.yaw, e.alt, e.vz, e.airspeed])
 
             prev_tgt = (float(r.tgt_alt), float(r.tgt_hdg), float(r.tgt_spd), int(r.engaged))
+            prev_ctl = (float(r.ail), float(r.ele), float(r.rud), float(r.thr))
             if k % 2000 == 0:
                 print(f"  {k}/{len(d)}")
         wall = time.perf_counter() - t_start

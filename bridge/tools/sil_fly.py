@@ -42,6 +42,7 @@ import argparse
 import collections
 import csv
 import ctypes
+import dataclasses
 import gc
 import json
 import math
@@ -393,9 +394,9 @@ class SilCard(CardLoss):
             self._came_back(t, align_s, "SIL taklidi")
         self._maybe_engage(t, self.state != LINK_DOWN)
 
-    def set_targets(self, alt, heading, airspeed, engaged):
+    def set_targets(self, alt, heading, airspeed, engaged, ctl0=(0.0, 0.0, 0.0, 0.0)):
         self.engaged_sent = bool(engaged and self.state == LINK_OK)
-        self.ap.set_targets(alt, heading, airspeed, engaged=self.engaged_sent)
+        self.ap.set_targets(alt, heading, airspeed, engaged=self.engaged_sent, ctl0=ctl0)
 
     def step(self, s, dt, t):
         if self.state == LINK_DOWN:
@@ -440,12 +441,16 @@ class HilAutopilot(CardLoss):
                 self._came_back(t, align_s, self.link.port)
         self._maybe_engage(t, self.ok == 1)
 
-    def set_targets(self, alt, heading, airspeed, engaged):
+    def set_targets(self, alt, heading, airspeed, engaged, ctl0=(0.0, 0.0, 0.0, 0.0)):
         # Yeniden hizalanırken kart kapalı tutulur: sıfırdan açılmış filtreyle uçmasın.
         engaged = engaged and self.state == LINK_OK
         new = icd.Command(alt=alt, heading=heading, airspeed=airspeed, engaged=int(engaged))
-        if new != self.cmd:
-            self.cmd, self.cmd_dirty = new, True
+        # ctl0 her tik değişir ama kart onu yalnız devreye giriş anında okur:
+        # yalnız hedef/devreye alma değişince çerçeve "kirli" sayılır; giden her
+        # çerçeve o anki kumandayı taşır (devreye alan çerçeve dahil).
+        if new != dataclasses.replace(self.cmd, ctl0=new.ctl0):
+            self.cmd_dirty = True
+        self.cmd = dataclasses.replace(new, ctl0=tuple(float(x) for x in ctl0))
 
     def prepare(self, m, tick, corrupt=False):
         """Tikten ÖNCE: çerçeve hazırlanır, tik anında yalnız yazma yapılır.
@@ -753,7 +758,11 @@ def main():
             if engaged:
                 fg.send_controls(*ctl)
             elif level is not None:
-                fg.send_controls(*level_cmd(tr))
+                # Tezgâhın kumandası da `ctl`e yazılır: devreye girişte karta
+                # "uçağa şu an giden kumanda" olarak gider (sarsıntısız devralma)
+                # ve kayıttaki ail/ele/rud/thr FG'ye gideni gösterir.
+                ctl = level_cmd(tr)
+                fg.send_controls(*ctl)
 
             # Senaryo: hedefler ve devreye alma (kestirim yoksa — telemetri
             # kayıp — bu tik atlanır).
@@ -772,7 +781,8 @@ def main():
                 warn_t = t + 5.0
                 print(f"\n  !!!!! t={t:6.1f} s  MOTOR GUC VERMIYOR: gaz {ctl[3]:.2f}, hiz {tr.airspeed:.1f} m/s "
                       f"— provayi durdur (q), FG'yi yeniden ac !!!!!\n")
-            ap.set_targets(*tgt, engaged=engaged)
+            # ctl: bu tikte FG'ye giden kumanda (devralmada integral önyüklemesi).
+            ap.set_targets(*tgt, engaged=engaged, ctl0=ctl)
 
             # Kart kaybından toparlanma (ekrana; aynı ölçüt raporda kayıttan).
             if ap.events and "t_engage" in ap.events[-1] and "t_rec" not in ap.events[-1]:

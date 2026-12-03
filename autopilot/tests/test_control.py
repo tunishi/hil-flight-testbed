@@ -26,7 +26,11 @@ def truth(phi=0.0, theta=0.0, psi=1.0, alt=1500.0):
                  euler=np.array([phi, theta, psi]), airspeed=V)
 
 
-def engaged_output(tr, alt_ref=None, hdg_ref=None, spd_ref=V, seconds=1.0):
+# Devreye girişte uçağa giden kumanda: trimli düz uçuş (gaz = varsayılan thr_trim).
+TRIM_CTL = (0.0, 0.0, 0.0, 0.65)
+
+
+def engaged_output(tr, alt_ref=None, hdg_ref=None, spd_ref=V, seconds=1.0, ctl0=TRIM_CTL):
     suite = SensorSuite(3)
     ap = Autopilot()
     # Filtre otursun (hizalama 5 s), sonra devreye al.
@@ -34,7 +38,7 @@ def engaged_output(tr, alt_ref=None, hdg_ref=None, spd_ref=V, seconds=1.0):
     for k in range(6 * TICK_HZ):
         ap.step(sensors_from_icd(suite.step(tr, k)), DT)
     alt = isa_altitude(tr.baro_pa) if alt_ref is None else alt_ref
-    ap.set_targets(alt, tr.euler[2] if hdg_ref is None else hdg_ref, spd_ref)
+    ap.set_targets(alt, tr.euler[2] if hdg_ref is None else hdg_ref, spd_ref, ctl0=ctl0)
     outs = []
     for j in range(int(seconds * TICK_HZ)):
         o = ap.step(sensors_from_icd(suite.step(tr, k + 1 + j)), DT)
@@ -126,3 +130,40 @@ def test_yon_kilidi_yeni_kucuk_hedefi_ters_cevirmez():
         k += 1
         o = ap.step(sensors_from_icd(suite.step(tr, k)), DT)
     assert o.roll_cmd < 0.0
+
+
+
+def _devral(ctl0, theta=0.0):
+    """Düz uçan uçakta, hedefler KESTİRİMİN kendisine konarak (uçak hedefte,
+    P terimleri ~0) devreye alınır; ilk tikin kumandası döner."""
+    tr = truth(theta=theta)
+    suite = SensorSuite(3)
+    ap = Autopilot()
+    k = 0
+    for k in range(6 * TICK_HZ):
+        o = ap.step(sensors_from_icd(suite.step(tr, k)), DT)
+    ap.set_targets(o.est.alt, o.est.yaw, o.est.airspeed, ctl0=ctl0)
+    o = ap.step(sensors_from_icd(suite.step(tr, k + 1)), DT)
+    return np.array([o.aileron, o.elevator, o.rudder, o.throttle])
+
+
+def test_devralma_sarsintisiz():
+    """Hedefte devreye giriş: ilk kumanda uçağa o an giden kumandaya (trim)
+    eşit olmalı, nötre/thr_trim'e sıçramamalı. Önyükleme yokken (integraller
+    sıfır) aileron ve elevator ~0'a, gaz thr_trim'e (0,65) giderdi; kart
+    kaybı provasında gaz 0,81 → 0,65 (hil_seed42_20261103_231810)."""
+    ctl0 = (0.08, -0.06, 0.0, 0.81)
+    first = _devral(ctl0)
+    assert np.allclose(first, ctl0, atol=0.03), first
+    # Burun −2° düz uçuş: pitch trimi de önyüklenir, elevator sıçramaz.
+    first = _devral(ctl0, theta=math.radians(-2.0))
+    assert np.allclose(first, ctl0, atol=0.03), first
+    # Önyüklemesiz eşdeğeri: uçağa giden kumanda sıfır bildirilirse gaz ~0'dan başlar.
+    assert abs(_devral((0.0, 0.0, 0.0, 0.0))[3] - ctl0[3]) > 0.5
+
+
+def test_devralma_p_terimi_hemen_calisir():
+    """Kurtarmada önyükleme P'yi bastırmamalı: 40° sağ yatık uçakta devreye
+    girişte aileron, eski kumandada (0,12) kalmayıp hemen sola gitmeli."""
+    o = engaged_output(truth(phi=math.radians(40.0)), ctl0=(0.12, 0.0, 0.0, 0.65), seconds=0.05)
+    assert o[0, 0] < 0.0, o[0, 0]

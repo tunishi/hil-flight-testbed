@@ -92,6 +92,7 @@ messages:
       - {name: alt,      type: f32, doc: "hedef basınç irtifası [m] (ISA, 1013.25 hPa)"}
       - {name: heading,  type: f32, doc: "hedef heading, gerçek kuzeye göre [rad]"}
       - {name: airspeed, type: f32, doc: "hedef gösterge hava hızı [m/s]"}
+      - {name: ctl0,     type: "f32[4]", doc: "uçağa şu an uygulanan kumanda (aileron, elevator, rudder, gaz); kart yalnız devreye giriş anında okur, integralleri bununla önyükler (sarsıntısız devralma)"}
       - {name: engaged,  type: u8,  doc: "1: otopilot devrede, 0: kapalı (yüzeyler nötr, integraller sıfırlanır)"}
 
   - name: telemetry

@@ -11,6 +11,9 @@
 #define HDG_RELEASE_RAD 2.618f /* 150° */
 #define HDG_HALF_RAD    1.571f /*  90° */
 #define LOCK_ROLL_RAD   0.05f  /* ~3°: uçak zaten bu kadar yatıksa o yöne dön */
+/* Devralmada pitch trimi önyüklemesi yalnız düz uçuşta (cascade_preload). */
+#define PRELOAD_ROLL_RAD 0.26f /* 15° */
+#define PRELOAD_VZ       1.5f  /* m/s */
 
 static float clampf(float x, float lo, float hi) { return x < lo ? lo : (x > hi ? hi : x); }
 
@@ -69,6 +72,39 @@ void cascade_init(cascade_state *s, const ap_config *c)
     s->p_cmd = s->q_cmd = s->r_cmd = 0.0f;
     s->turn_dir = 0;
     s->tick = 0;
+}
+
+/* Sarsıntısız devralma (bumpless transfer).
+ *
+ * Sorun: integraller sıfırdan başlarsa otopilot devreye girdiği tikte uçağın
+ * trimini (sabit aileron/elevator, düz uçuş gazı) bilmez; yüzeyler o tikte
+ * nötre, gaz thr_trim'e sıçrar. Kart kaybı provasında (hil_seed42_20261103_231810)
+ * gaz 0,81 → 0,65, aileron 0,25 sıçradı.
+ *
+ * Çözüm: iç halkaların (aileron, elevator) ve hız halkasının (gaz) integralleri
+ * o anki kumandayla başlatılır; P terimi sıfırdan hemen çalışır.
+ *
+ * Bilerek yapılmayan: P'nin o anki farkını da integrale yükleyip ilk çıkışı
+ * kumandaya tam eşitlemek. Spiral dalıştan kurtarmada (68° yatış) P aileronu
+ * hemen doyurmak ister; fark integrale yüklenirse aileron eski değerinde kalır
+ * ve integral açılana kadar (ki = 0,5: ~0,26 /s) kurtarma birkaç saniye
+ * gecikir. Düz uçuşta P terimi ~0, iki yol aynı sonucu verir.
+ * Dikey hız integrali (pitch trimi): uçak düz uçuyorsa (|yatış| < 15°,
+ * |dikey hız| < 1,5 m/s) o anki pitch zaten trimdir, integral onunla başlar;
+ * yoksa pitch komutu ~0'dan başlar ve P terimi aradaki farkı elevator'e çevirir
+ * (Rascal ilk devreye almada elevator −0,02 → −0,10, sil_seed42_20261203_185004).
+ * Düz uçuş değilse (dalış, sert yatış) sıfırdan öğrenilir: dalıştaki pitch'i trim
+ * diye önyüklemek kurtarmayı bozar. Rudder'ın integrali yok (yalnız yaw sönümü). */
+void cascade_preload(cascade_state *s, const ap_config *c, const float ctl0[4],
+                     const ap_estimate *est)
+{
+    if (fabsf(est->roll) < PRELOAD_ROLL_RAD && fabsf(est->vz) < PRELOAD_VZ)
+        s->vz.integ = clampf(est->pitch, c->pitch_min, c->pitch_max);
+    s->p.integ = clampf(ctl0[0], -1.0f, 1.0f);
+    s->q.integ = clampf(-ctl0[1], -1.0f, 1.0f);   /* elevator işareti ters (cascade_init) */
+    float thr = clampf(ctl0[3], 0.0f, 1.0f);
+    s->spd.integ = thr - c->thr_trim;            /* gaz = PI + thr_trim ileri besleme */
+    s->throttle = thr;
 }
 
 void cascade_step(cascade_state *s, const ap_config *c, const ap_targets *tg,

@@ -90,6 +90,8 @@ static void apply_command(const icd_command_t *c)
     targets.alt = c->alt;
     targets.heading = c->heading;
     targets.airspeed = c->airspeed;
+    for (int i = 0; i < 4; i++)
+        targets.ctl0[i] = c->ctl0[i];
     targets.engaged = c->engaged ? 1U : 0U;
     ap_set_targets(&targets);
 }

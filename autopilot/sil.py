@@ -75,7 +75,7 @@ class Output(ctypes.Structure):
 
 class Targets(ctypes.Structure):
     _fields_ = [("alt", ctypes.c_float), ("heading", ctypes.c_float), ("airspeed", ctypes.c_float),
-                ("engaged", ctypes.c_uint32)]
+                ("ctl0", ctypes.c_float * 4), ("engaged", ctypes.c_uint32)]
 
 
 # autopilot.h'deki ap_config ile AYNI SIRA; hepsi float.
@@ -120,9 +120,12 @@ class Autopilot:
         _lib.ap_init(ctypes.byref(self.cfg))
         self.out = Output()
 
-    def set_targets(self, alt, heading, airspeed, engaged=True):
-        """alt: basınç irtifası [m], heading [rad], airspeed [m/s]."""
-        self.targets = Targets(alt=alt, heading=heading, airspeed=airspeed, engaged=1 if engaged else 0)
+    def set_targets(self, alt, heading, airspeed, engaged=True, ctl0=(0.0, 0.0, 0.0, 0.0)):
+        """alt: basınç irtifası [m], heading [rad], airspeed [m/s].
+        ctl0: uçağa şu an uygulanan kumanda (aileron, elevator, rudder, gaz);
+        devreye giriş anında integraller bununla önyüklenir."""
+        self.targets = Targets(alt=alt, heading=heading, airspeed=airspeed,
+                               ctl0=(ctypes.c_float * 4)(*ctl0), engaged=1 if engaged else 0)
         _lib.ap_set_targets(ctypes.byref(self.targets))
 
     def step(self, s: Sensors, dt: float) -> Output:

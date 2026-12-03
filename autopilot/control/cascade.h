@@ -41,6 +41,11 @@ typedef struct {
 } cascade_state;
 
 void cascade_init(cascade_state *s, const ap_config *cfg);
+/* Sarsıntısız devralma: integralleri uçağa o an uygulanan kumandayla (ve düz
+ * uçuştaysa pitch trimini o anki pitch'le) önyükler. ctl0: aileron, elevator,
+ * rudder, throttle. cascade_init'ten sonra. */
+void cascade_preload(cascade_state *s, const ap_config *cfg, const float ctl0[4],
+                     const ap_estimate *est);
 void cascade_step(cascade_state *s, const ap_config *cfg, const ap_targets *tg,
                   const ap_estimate *est, const float rates[3], float dt, ap_output *out);
 
