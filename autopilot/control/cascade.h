@@ -1,5 +1,5 @@
 /*
- * Kaskad kontrol / successive loop closure (DESIGN.md Karar 12).
+ * Kaskad kontrol / successive loop closure (iç döngü açısal hız, orta tutum, dış irtifa/hız/heading).
  *
  *   dış  (10 Hz): irtifa  -> dikey hız komutu (P, ±vz_max)
  *                 dikey hız -> pitch komutu   (PI)

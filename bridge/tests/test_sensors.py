@@ -35,7 +35,7 @@ def test_farkli_seed_farkli_akis():
 
 
 def test_bir_sensorun_parametresi_digerlerini_kaydirmaz():
-    # Karar 11: her sensörün kendi akışı var. Baro gürültüsünü değiştirmek
+    # Deterministik replay: her sensörün kendi akışı var. Baro gürültüsünü değiştirmek
     # gyro dizisini değiştirmemeli.
     p2 = copy.deepcopy(load_params())
     p2["baro"]["noise_sigma"] *= 10

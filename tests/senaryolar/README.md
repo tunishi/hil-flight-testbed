@@ -59,7 +59,7 @@ negatif çıkar (ör. −150 %) ve "≤ eşik" kriteri GEÇTİ sayılır
 geçmeyen yanıtın aşımı 0 (önceden negatif yazılıyordu). `yukselme_s` zaten aynı
 kuralla ∞ veriyordu, iki metrik artık tutarlı. Hiçbir eşik değişmedi. Sürüm 1
 kampanyaları yeni tanımla uçmadan yeniden değerlendirildi
-(`kosucu.py --degerlendir`); farkı `docs/rapor_icin_degisiklikler.md`'de.
+(`kosucu.py --degerlendir`).
 
 ## Sürüm 2 eklemesi: heading_180 (2026-12-03, ilk koşudan önce)
 

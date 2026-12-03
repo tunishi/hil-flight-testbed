@@ -1,6 +1,6 @@
 """
-Ara rapor grafikleri: hepsi kayıtlı uçuşlardan üretilir (uydurma veri yok,
-DESIGN.md). Çıktı docs/rapor_sekiller/.
+Ara rapor grafikleri: hepsi kayıtlı uçuşlardan üretilir (uydurma veri yok).
+Çıktı docs/rapor_sekiller/.
 
 Gerçek irtifa = hatasız basınçtan basınç irtifası (baro_true_pa): otopilotun
 hedefi de basınç irtifası. alt_true MSL'dir; arada QNH farkı var, karşılaştırmaya

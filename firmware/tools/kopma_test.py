@@ -51,7 +51,7 @@ def main():
             while time.perf_counter() < next_t:
                 pass
             now = time.perf_counter()
-            next_t = max(next_t + PERIOD_S, now)  # aşımdan sonra tikler atlanır (Karar 7)
+            next_t = max(next_t + PERIOD_S, now)  # aşımdan sonra tikler atlanır
             seq += 1
             if seq % 25 == 0 and msvcrt.kbhit() and msvcrt.getwch().lower() == "q":
                 break

@@ -1,5 +1,5 @@
 """
-MAVLink telemetri (DESIGN.md Karar 8): köprü tarafında, yalnız Python.
+MAVLink telemetri (QGroundControl için): köprü tarafında, yalnız Python.
 
 Kart MAVLink üretmez; köprü kartın telemetry mesajını (kestirim) ve sensör
 akışını MAVLink'e çevirip localhost UDP'den yayınlar. Böylece kartın çevrim

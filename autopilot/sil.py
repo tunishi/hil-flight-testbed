@@ -1,6 +1,6 @@
 """
 SIL: otopilot C çekirdeğini PC'de DLL olarak derler ve ctypes ile çağırır
-(DESIGN.md Karar 5 — Python'da prototip yok, aynı C kaynağı).
+(Python'da prototip yok: SIL ve HIL aynı C kaynağını koşar).
 
 Kaynak değişmişse DLL import sırasında kendiliğinden yeniden derlenir
 (icd'nin kod üretimiyle aynı fikir). Derleyici: MSYS2 UCRT64 gcc; başka bir
@@ -20,7 +20,7 @@ BUILD = os.path.join(HERE, "build")
 DLL = os.path.join(BUILD, "autopilot.dll")
 SOURCES = sorted(glob.glob(os.path.join(HERE, "*.c")) + glob.glob(os.path.join(HERE, "*", "*.c")))
 HEADERS = glob.glob(os.path.join(HERE, "**", "*.h"), recursive=True)
-# Firmware ile aynı tip kuralı (Karar 4): double sızarsa derleme durur.
+# Firmware ile aynı tip kuralı: double sızarsa derleme durur.
 CFLAGS = ["-O2", "-std=c11", "-Wall", "-Wextra", "-Werror=double-promotion",
           "-fsingle-precision-constant", "-Wdouble-promotion"]
 

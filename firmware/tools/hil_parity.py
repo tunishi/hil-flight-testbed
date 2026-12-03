@@ -1,7 +1,7 @@
 """
 SIL–HIL eşdeğerlik testi: kart, PC'deki DLL ile aynı çıktıyı veriyor mu?
 
-Karar 5'in iddiası "SIL ve HIL aynı kaynağı koşar". Bu betik onu doğrudan
+İddia: "SIL ve HIL aynı kaynağı koşar". Bu betik onu doğrudan
 sınar: kayıtlı bir SIL uçuşunun (data/sil/*.csv) ham sensör akışını ve
 hedeflerini
   - karta, ICD üzerinden kilitli adımla (her cevap beklenir, zaman baskısı yok)
@@ -15,7 +15,7 @@ Fark float yuvarlama mertebesinde başlar; filtre ve kontrol kararlı olduğu
 için büyümemeli. Büyüyorsa kodda platforma bağlı bir davranış var demektir.
 
 Ek olarak DLL'in bu koşusu kayıttaki kestirimle karşılaştırılır: aynı akış
-aynı DLL'den aynı sonucu vermeli (Karar 11, replay). Kayıt eski bir kodla
+aynı DLL'den aynı sonucu vermeli (replay). Kayıt eski bir kodla
 alındıysa burada fark görünür; o durumda yalnız kart–DLL karşılaştırması
 anlamlıdır.
 
@@ -148,7 +148,7 @@ def main():
         exact = np.mean(col == 0) * 100
         print(f"  {n:9s} max {np.nanmax(col) * scale:.3g}{unit}   bit bit ayni: %{exact:.1f}")
 
-    # DLL replay == kayıt (Karar 11)
+    # DLL replay == kayıt
     rep = []
     for n in EST:
         a = dllv[:, names.index(n)]

@@ -4,7 +4,7 @@ project(hil_flight_testbed C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
-# DESIGN.md Karar 2 — sayisal tip kurali.
+# Sayisal tip kurali: cekirdekte double yok.
 # Cekirdek float-only. Ayni bayraklar host (SIL) tarafinda da gecerli ki
 # SIL ile HIL sayisal olarak sapmasin.
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")

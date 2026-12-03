@@ -14,7 +14,7 @@ name: rascal110
 
 fg:
   aircraft: Rascal110-JSBSim
-  aircraft_dir: %USERPROFILE%\FlightGear\Downloads\Aircraft\org.flightgear.fgaddon.stable_2024\Aircraft
+  aircraft_dir: '%USERPROFILE%\FlightGear\Downloads\Aircraft\org.flightgear.fgaddon.stable_2024\Aircraft'
   vc_kt: 50
   altitude_ft: 5800
   # Kamera (FG açılışında --prop). Varsayılan takip kamerası 25 m arkada, 5 m

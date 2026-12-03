@@ -28,7 +28,8 @@ def command(ac):
     fg = ac.fg
     cmd = [FGFS, f"--aircraft={fg['aircraft']}"]
     if fg.get("aircraft_dir"):
-        cmd.append(f"--fg-aircraft={fg['aircraft_dir']}")
+        # yaml'da %USERPROFILE% gibi ortam değişkenleri kullanılabilir
+        cmd.append(f"--fg-aircraft={os.path.expandvars(fg['aircraft_dir'])}")
     cmd += [
         f"--lat={LAT}", f"--lon={LON}",
         f"--altitude={fg['altitude_ft']}", f"--vc={fg['vc_kt']}", f"--heading={HEADING}",

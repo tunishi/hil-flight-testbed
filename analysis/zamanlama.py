@@ -8,13 +8,13 @@ zamanlamasını ayrı ayrı çıkarır. "Deadline" her katmanda başka anlama ge
      - gecikme  = t_tick − çizelge                  (busy-wait'in kaçırdığı süre)
      - periyot  = ardışık iki tikin t_tick farkı     (PC tarafı jitter)
      - kaçırılan deadline = atlanan tik (n_skip): önceki tikin işi 10 ms'yi aştı,
-       köprü aradaki tikleri atladı (Karar 7: art arda yollanmaz).
+       köprü aradaki tikleri atladı (art arda yollanmaz).
   2. Hat (USB CDC): sensör paketi yollandıktan sonra aktüatör cevabı aynı tik
      içinde (10 ms) geldi mi? rtt_ms = gidiş-dönüş. Kaçırılan = zaman aşımı
      (card_ok = 0 iken paket bilerek düşürülmemiş, bağlantı açık).
   3. Kart (STM32F411, DWT, 1 çevrim = 1/96 MHz):
      - card_period_us: ardışık iki sensör çerçevesinin karta tamamlanma arası.
-       Kart pakete senkron çalıştığı için (Karar 6) bu, köprü + Windows USB
+       Kart pakete senkron çalıştığı için bu, köprü + Windows USB
        yığınının jitter'ının kartta görülen hâli.
      - card_ap_us: yalnız otopilot adımı (kestirim + kontrol). WCET = bunun en
        kötüsü (gözlenen; statik analiz değil).

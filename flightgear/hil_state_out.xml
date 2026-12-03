@@ -21,7 +21,7 @@
     13 airspeed     knot
 
   Not: bunlar FlightGear'in kendi native birimleri (derece, ft, knot).
-  SI/rad donusumu bridge/transform/'un isi (DESIGN.md Karar 2) - burada
+  SI/rad donusumu bridge/transform/'un isi - burada
   amac sadece borunun calistigini gozle gormek.
 
   <type>float</type> her chunk'ta ZORUNLU - yoksa varsayilan "int" olur

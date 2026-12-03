@@ -6,7 +6,7 @@ Bir koşu sıralı adımlardan oluşur, her adım bir Python alt sürecidir:
      açar, pencereleri dizer, HIL'de kartı arar (yoksa koşu durur)
   2. uçuş: bridge/tools/sil_fly.py (serbest uçuş) ya da tests/kosucu.py (senaryo)
 
-Yer istasyonu yine kartın seri portuna dokunmaz (Karar 9): kartla konuşan
+Yer istasyonu yine kartın seri portuna dokunmaz: kartla konuşan
 sil_fly.py'dir, burası yalnız onu başlatır. Durdurmak köprüye "bitir" emridir
 (kayıt yazılır); köprü cevap vermezse 15 s sonra süreç ağacı kapatılır.
 

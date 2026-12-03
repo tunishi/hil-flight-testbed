@@ -1,50 +1,102 @@
-# HIL Uçuş Kontrol Test Altyapısı
+# HIL Flight-Control Testbed
 
-Uçuş kontrol yazılımını gerçek uçak olmadan test eden donanım-döngüde
-(hardware-in-the-loop) test altyapısı. Bitirme projesi, 2026-27, iki dönem.
+> **Work in progress — graduation project (Konya Technical University)**, Computer Engineering, 2026–27, two semesters.
 
-Projenin bağlamı, tasarım kararları ve yol haritası: **[`DESIGN.md`](DESIGN.md)**. Tek doğru kaynak orası.
+A hardware-in-the-loop (HIL) test infrastructure for flight-control software. The product is not
+an aircraft or a simulator: it is the rig that checks how an autopilot behaves on a
+resource-limited microcontroller, under real-time pressure, when fed degraded sensor data.
 
-## Ne yapar
+<!-- TODO: photo of the bench setup (board + PC + FlightGear) -->
+<!-- TODO: GIF of a HIL flight in the ground station (estimate vs. truth) -->
 
-FlightGear uçağın fiziğini koşturur ve 3B görüntü verir. Python köprü katmanı
-simülatörün temiz durumunu alır, üzerine gerçek sensör hatalarını bindirir ve
-USB üzerinden STM32F411 kartına gönderir. Karttaki otopilot (kestirim + kaskad
-PID, C ile) ham veriden kendi durum kestirimini yapar, aktüatör komutu üretir;
-komut simülatöre döner ve döngü 100 Hz'de kapanır. Aynı C kaynağı PC'de
-`ctypes` ile de koşar (SIL).
+## How it works
 
-```
-FlightGear ──UDP──► bridge/ (Python: sensör modelleri, arıza enjeksiyonu)
-    ▲                    │  USB CDC, ICD çerçeveleri (icd/)
-    │                    ▼
-    └──── aktüatör ── STM32F411 (firmware/ + autopilot/)
-```
+![Architecture](docs/rapor_sekiller/mimari.png)
 
-## Dizin
+<sub>Architecture diagram (labels in Turkish; drawn when the Cessna 172P was the test aircraft — the current one is the Rascal 110).</sub>
 
-| Dizin | İçerik | Durum |
-|---|---|---|
-| `flightgear/` | Generic protocol XML'leri, başlatma betikleri, UDP köprü testi | çalışıyor |
-| `firmware/` | STM32F411 platform katmanı (PlatformIO): saat, USB CDC, ICD çözücü, zaman ölçümü | loopback modu |
-| `icd/` | Mesaj tanımları (tek kaynak `messages.yaml`) + C/Python üretimi + çerçeveleme | çalışıyor, testli |
-| `bridge/` | Köprü katmanı: karta (`mcu_link.py`) ve FlightGear'a (`fg_link.py`) bağlantı, `transform/`, `sensors/` (hata modelleri), canlı zincir (`tools/chain_demo.py`, `tools/live_view.py`) | çalışıyor, testli |
-| `analysis/` | Allan sapması (ileride zamanlama ve kestirim hatası analizi) | başladı |
-| `autopilot/` | Donanımdan bağımsız kestirim + kontrol çekirdeği (C), SIL ve HIL aynı kaynak | sırada |
-| `data/` | Ham ölçüm kayıtları ve grafikler | |
+1. **FlightGear** runs the aircraft physics (JSBSim) and gives a 3D view.
+2. **The bridge** (Python, PC) converts the simulator's clean state into what real sensors would
+   measure (body-frame specific force, magnetic field, pressure), adds per-sensor error models and
+   injected faults, and sends a frame to the board over USB at 100 Hz.
+3. **The board** (STM32F411) runs the autopilot on the raw data: it estimates attitude/altitude
+   itself, runs the control loops and returns actuator commands, which go back into the simulator.
 
-## Hızlı başlangıç
+The autopilot is a single C source tree. The same code runs on the STM32 (HIL) and on the PC
+through `ctypes` (SIL), so every scenario can be flown both ways and compared.
+
+## What's in it
+
+| Area | What it does |
+|---|---|
+| `autopilot/` | Hardware-independent C core: complementary-filter estimator and cascaded PID (altitude → vertical speed → pitch, heading, airspeed), with bumpless engagement. Unit-tested. |
+| `firmware/` | STM32F411 (Blackpill) platform layer, PlatformIO + STM32Cube: 96 MHz, hard-float FPU, native USB CDC, ICD decoder, cycle-accurate timing (DWT). |
+| `icd/` | Interface control document: `messages.yaml` is the single source; C and Python framing code is generated from it. |
+| `bridge/` | Links to the board (`mcu_link.py`) and to FlightGear (`fg_link.py`); `transform/` (simulator state → sensor quantities), `sensors/` (error models for six sensors, each with its own seeded random stream so changing one does not shift the others), scenario/event model. |
+| `aircraft/` | Per-aircraft settings in one YAML file each (Rascal 110, Cessna 172P); a header for the firmware is generated from the same file, so scenarios stay aircraft-independent. |
+| `tests/` | Scenario runner: YAML scenarios with events and acceptance criteria, flown in SIL or HIL, producing a PASS/FAIL table per campaign (`data/kampanya/`). |
+| `mavlink/` | MAVLink telemetry from the bridge, so the flight can be watched in QGroundControl. |
+| `gcs/` | Own PyQt6 ground station: starts flights, shows two flight displays side by side (the board's estimate vs. FlightGear's truth), issues commands and faults live, runs scenario campaigns, replays logs. |
+| `analysis/` | Allan-variance check of the sensor models, step-response and timing analysis, figures. |
+
+### Fault injection
+
+Faults are applied in the bridge's sensor model; the board is not told about them.
+GPS loss, gyro bias step, IMU freeze, gyro saturation, actuator stuck, packet loss, packet
+delay, corrupted CRC, and board disconnect / reconnect.
+
+## Results so far
+
+Numbers below come from the campaign reports in `data/kampanya/` and the timing report in
+`data/zamanlama/`.
+
+- **Real-time on the board:** the autopilot step (estimation + control) takes a median of
+  29.4 µs and at most 45.3 µs over 26 logged flights (~494 k ticks), i.e. under 0.5 % of the
+  10 ms tick. Bridge ↔ board round trip: median 0.50 ms; max 1.74 ms with the bridge at high
+  process priority (2.33 ms at normal priority). No skipped ticks or timeouts in the 10-minute HIL
+  runs.
+- **Baseline campaign** (level flight, altitude/heading/speed steps, GPS loss, gyro bias):
+  30 / 30 criteria passed in SIL and 30 / 30 in HIL.
+- **Extended fault campaign:** 17 / 26 criteria passed, with identical pass/fail results in SIL
+  and HIL (16 / 26 after the stricter v2 overshoot definition). Actuator lock, packet loss and
+  corrupted-CRC scenarios pass all their criteria; packet delay fails 1 of 4. IMU freeze and gyro
+  saturation fail all of theirs, exposing a limit of the current estimator. Finding that kind of
+  limit is what the testbed is for.
+- **180° heading change:** the old controller changed turn direction mid-turn; a turn-direction
+  lock fixed it. The `heading_180` scenario passes 5 / 5 in SIL and HIL (the old code fails it).
+
+<!-- TODO: figure — SIL vs. HIL step response overlay -->
+
+## Hardware
+
+- STM32F411 Blackpill, powered and connected over USB-C (virtual serial port)
+- ST-Link/V2 for flashing (SWDIO, SWCLK, GND)
+- PC running FlightGear 2024.1 and the Python bridge
+
+## Getting started
 
 ```bash
 pip install -e ".[dev]"
-pytest -q                                   # ICD testleri
+pytest -q
 
-# Firmware: derle ve ST-Link ile yükle (ICD kodu derlemede üretilir)
+# Firmware: build and flash over ST-Link (ICD code is generated during the build)
 pio run -d firmware -t upload
 
-# Kart USB-C ile bağlıyken: uçtan uca ICD loopback + zamanlama ölçümü
-python firmware/tools/icd_loopback.py
+# Ground station (starts FlightGear + QGroundControl, then a free flight or a scenario)
+python gcs/app.py
 ```
 
-Donanım bağlantısı: kart USB-C'den beslenir ve PC'ye sanal seri port olarak
-görünür; ST-Link yalnız SWDIO, SWCLK ve GND ile bağlanır (3.3V bağlanmaz).
+The FlightGear generic-protocol files in `flightgear/` must be copied into FlightGear's
+`Protocol/` folder; see `flightgear/README.md`. Paths to a local FlightGear install are set per
+aircraft in `aircraft/<name>.yaml` (`%USERPROFILE%` is expanded).
+
+Raw flight logs (`data/hil`, `data/sil`, …) are large and not committed; campaign summaries and
+figures are. Every SIL/HIL flight writes its own log, so the analysis scripts work on new flights.
+
+## Stack
+
+`C` · `STM32F411` · `STM32Cube` · `PlatformIO` · `Python` · `FlightGear / JSBSim` · `MAVLink` · `QGroundControl` · `PyQt6` · `pytest`
+
+## License
+
+[MIT](LICENSE)

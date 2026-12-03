@@ -1,5 +1,5 @@
 """
-Sensör hata modelleri (DESIGN.md Karar 2): bridge/transform'un ideal değerlerine
+Sensör hata modelleri (fizik motorundan ayrı, köprüde): bridge/transform'un ideal değerlerine
 bias, gürültü, sürüklenme, gecikme ve düşük örnekleme oranı bindirir.
 Parametreler: params.yaml.
 """

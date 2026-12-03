@@ -1,5 +1,5 @@
 /*
- * Tamamlayıcı filtre (DESIGN.md Karar 3, güz kapsamı).
+ * Tamamlayıcı filtre (kestirim döngünün parçası: köprü ham veri yollar).
  *
  * Tutum: Mahony'nin quaternion tabanlı tamamlayıcı filtresi.
  * Sezgi: jiroskop kısa vadede çok iyi ama zamanla kayar (bias). İvmeölçer

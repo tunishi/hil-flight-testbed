@@ -93,7 +93,7 @@ def test_imu_donmasi_deger_takili_damga_ilerler():
 
 
 def test_donma_rastgele_diziyi_kaydirmaz():
-    """Karar 11: arızalı ve arızasız koşuda donmadan sonraki örnekler aynı."""
+    """Deterministik replay: arızalı ve arızasız koşuda donmadan sonraki örnekler aynı."""
     def setup(s, k):
         s.imu_frozen = 100 <= k < 150
     a, b = kos(300, setup), kos(300)

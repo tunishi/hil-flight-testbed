@@ -1,6 +1,6 @@
 """
 FlightGear durumundan sensörlerin gerçekte ölçeceği "temiz" değerleri türetir
-(DESIGN.md Karar 2). Gürültü/hata EKLEMEZ; o iş bridge/sensors/'ın.
+(gövde ekseni, yerçekimi dahil). Gürültü/hata EKLEMEZ; o iş bridge/sensors/'ın.
 """
 from .kinematics import (  # noqa: F401
     G0,

@@ -1,7 +1,7 @@
 /*
  * Otopilot çekirdeği: kestirim (tamamlayıcı filtre) + kaskad PID.
  *
- * Tek örnek, statik durum: dinamik bellek yok (Karar 4). Kartta da PC'de de
+ * Tek örnek, statik durum: dinamik bellek yok. Kartta da PC'de de
  * aynı derlenir.
  */
 #include "autopilot.h"

@@ -10,7 +10,7 @@ tüm yükseklikte yer istasyonu; terminal hazırlık boyunca onun alt kısmında
 uçuş başlayınca sil_fly.py --konsol-kucult ile iner.
 
 QGC her seferinde yeniden başlatılır: yayın kesilince aracı "Comms Lost"ta
-tutuyor ve aynı sysid'li yeni yayını kabul etmiyor (DESIGN.md, QGC tuzakları).
+tutuyor ve aynı sysid'li yeni yayını kabul etmiyor.
 QGC AutoConnect ayarında yalnız UDP açık olmalı, yoksa kartın COM portunu kapar.
 
 Kullanım:

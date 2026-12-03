@@ -1,4 +1,4 @@
-# ICD — köprü ile kart arasındaki mesajların TEK kaynağı (DESIGN.md Karar 8).
+# ICD — köprü ile kart arasındaki mesajların TEK kaynağı (C ve Python kodu buradan üretilir).
 #
 # Bu dosyadan icd/generate.py ile üretilir:
 #   icd/generated/icd_messages.h   (C: packed struct'lar + boyut doğrulaması)
@@ -37,7 +37,7 @@ messages:
     direction: bridge_to_mcu
     rate_hz: 100
     doc: >
-      Köprünün ürettiği ham sensör verisi; her tikte bir paket (paket = tick, Karar 6).
+      Köprünün ürettiği ham sensör verisi; her tikte bir paket (paket = tick).
       Farklı oranlı sensörler aynı pakette taşınır. Bir sensörün zaman damgası önceki
       paketle aynıysa yeni örnek yoktur; otopilot onu tekrar işlememelidir.
     fields:

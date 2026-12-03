@@ -1,11 +1,11 @@
 /*
- * Otopilot çekirdeğinin dış arayüzü (DESIGN.md Karar 4, 5).
+ * Otopilot çekirdeğinin dış arayüzü (HAL/printf/dinamik bellek yok; SIL ve HIL aynı kaynak).
  *
  * Donanımdan bağımsızdır: HAL, printf, dinamik bellek, zaman okuma yok.
  * Girdi bir struct (ham sensör), çıktı bir struct, dt parametre. Aynı kaynak
  * PC'de DLL olarak (SIL, Python ctypes) ve kartta (HIL) derlenir.
  *
- * Sayısal tip: yalnız float (Karar 4). double yok.
+ * Sayısal tip: yalnız float. double yok.
  *
  * Eksenler ICD ile aynı: gövde x burun, y sağ kanat, z aşağı; NED; açılar
  * radyan, Euler 3-2-1.

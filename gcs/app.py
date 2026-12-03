@@ -1,5 +1,5 @@
 """
-Kendi yer istasyonumuz (Karar 9): QGroundControl'ün göstermediği her şey.
+Kendi yer istasyonumuz: QGroundControl'ün göstermediği her şey.
 
   Uçuş        uçuşu başlatır (serbest ya da tek senaryo; FG + QGC'yi açıp dizer),
               köprünün yayınını (UDP 5600) iki uçak ekranında (kartın kestirimi ↔

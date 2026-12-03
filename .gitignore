@@ -46,13 +46,13 @@ Bitirme_*.pdf
 # Motor yardimci betiginin calisma logu
 flightgear/engine_start.log
 
-# DRL öğrenme filmi: ara klipler ve geçici dosyalar (d4_film.py yeniden üretir); birleşik film tutulur
-drl/runs/film/*/[0-9][0-9]_*
-drl/runs/film/*/liste.txt
-drl/fgvideo-*.mp4
-# Eğitim konsol çıktıları (sonuçlar README'de)
-drl/runs/log_*.txt
-
 # Gösteri yedek videoları (büyük) ve okulun örnek rapor klasörü
 data/demo/
 vize_ornek_rapor/
+
+# Büyük uçuş/simülatör kayıtları (1 MB+): yerelde üretilir, repoda yok
+data/hil/*.csv
+data/sil/*.csv
+data/zamanlama/*.csv
+data/chain/*.csv
+data/fg/*.csv

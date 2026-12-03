@@ -12,7 +12,7 @@
  * Metin seçildi çünkü bu bir deneme aracı: herhangi bir seri terminalde
  * gözle okunur. En uzun satır 60 bayt, tek USB paketine (<= 63) sığar.
  * printf kullanılmaz: newlib'in printf'i double kodunu da bağlar ve
- * derleme sonrası Karar 4 taraması derlemeyi düşürür.
+ * derleme sonrası float kuralı taraması derlemeyi düşürür.
  *
  * '#' ile başlayan satırlar durum mesajıdır. PC'den gelen emirler:
  *   '?'          durum satırı (WHO_AM_I, jiroskop aralığı, hata/kayıp sayaçları)

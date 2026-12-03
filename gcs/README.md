@@ -1,6 +1,6 @@
 # Yer istasyonu (gcs/)
 
-Kendi yer istasyonumuz (DESIGN.md, Karar 9): QGroundControl'ün göstermediği her şey.
+Kendi yer istasyonumuz: QGroundControl'ün göstermediği her şey.
 Harita QGC'de kalır (köprü MAVLink yayınlar).
 
 Çalıştır: `python gcs/app.py` ya da `gcs\yer_istasyonu.bat` (çift tıkla).
@@ -23,7 +23,7 @@ Süreçleri `gcs/runner.py` yönetir; Uçuş ve Senaryolar sekmesi aynı nesneyi
 ## Kurallar
 
 - **Seri porta dokunmaz.** Yalnız köprünün yayınını dinler, emirleri köprüye yollar; kartla konuşan tek süreç köprüdür. Yer istasyonunu kapatmak uçuşu etkilemez.
-- **Emir = senaryo olayı.** Köprü (`sil_fly.py`, `gcs_commands`) gelen emri o anki zamanla senaryoya olay olarak ekler. Böylece kayıt başlığındaki `olaylar` alanına düşer ve replay/değerlendirme onu görür. Arıza köprünün sensör modelinde bindirilir (Karar 2); kart habersizdir.
+- **Emir = senaryo olayı.** Köprü (`sil_fly.py`, `gcs_commands`) gelen emri o anki zamanla senaryoya olay olarak ekler. Böylece kayıt başlığındaki `olaylar` alanına düşer ve replay/değerlendirme onu görür. Arıza köprünün sensör modelinde bindirilir; kart habersizdir.
 - Senaryo kaydına uçuşta ek emir verilmişse Kayıtlar sekmesi kriter sonucunun yanına "senaryonun kendisi değil" uyarısı yazar.
 - Test kampanyası yine `tests/kosucu.py`'dir; arayüz yalnız onu çağırır (komut satırıyla aynı çıktı, `data/kampanya/`).
 

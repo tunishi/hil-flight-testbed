@@ -5,13 +5,13 @@
  * Kart USB-C üzerinden sanal seri port olarak görünür. Köprüden gelen bayt
  * akışını ICD çerçevesi olarak çözer (icd/c/icd_frame.c).
  *
- * Otopilot modu: PC'deki SIL ile AYNI C çekirdeği (autopilot/, Karar 5).
+ * Otopilot modu: PC'deki SIL ile AYNI C çekirdeği (autopilot/).
  *   command çerçevesi -> hedefler ve devreye alma (ap_set_targets), cevapsız
  *   sensor çerçevesi  -> ap_step(); cevap olarak önce actuator, hemen ardından
  *                        ayrı bir USB paketinde telemetry
  * Aktüatör önce gider ki kumanda gecikmesi (ölçtüğümüz şey) telemetriyi
  * beklemesin. dt sabit 10 ms: paket = tik, kart kendi saatinde koşmaz
- * (Karar 6). Köprünün atladığı tikler kartın dt'sine girmez — SIL'de de öyle.
+ *. Köprünün atladığı tikler kartın dt'sine girmez — SIL'de de öyle.
  *
  * Loopback modu: otopilot yerine aktüatör alanları sensör alanlarından PC'nin
  * de hesaplayabileceği basit toplamlarla üretilir (loopback_fill). PC tarafı
@@ -24,7 +24,7 @@
  *                 kadar (USB kütüphanesi + çözme + ap_step)
  *   ap_cyc      : yalnız autopilot_fill (kestirim + kontrol) — WCET bunun en kötüsü
  * "Tamamlanma anı" = çerçevenin son baytını taşıyan USB paketinin kesmede
- * damgalandığı an. HIL'de kart pakete senkron çalışır (paket = tick, Karar 6).
+ * damgalandığı an. HIL'de kart pakete senkron çalışır (paket = tick).
  *
  * Saat: HSE 25 MHz -> PLL -> SYSCLK 96 MHz, USB 48 MHz.
  * LED (PC13): 1 Hz heartbeat. Hızlı yanıp sönme = saat kurulamadı.

@@ -11,7 +11,7 @@ olursa mag hatası bias'a yazılmaz; yaw bias yalnız ivmeölçerden (yatışlı
 anlarda) ve çok yavaş mag'den öğrenilir.
 
 Kestirim açık döngüdür (sensör akışını etkilemez), bu yüzden kayıt üzerinde
-farklı kazançlarla yeniden koşturmak geçerli bir karşılaştırmadır (Karar 11).
+farklı kazançlarla yeniden koşturmak geçerli bir karşılaştırmadır.
 
 Kullanım: python analysis/ki_mag_sweep.py
 Çıktı: tablo + data/sil/ki_mag_sweep.png

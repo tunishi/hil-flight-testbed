@@ -114,7 +114,7 @@ def main():
         while args.sure <= 0 or tick * PERIOD_S < args.sure:
             now = time.perf_counter()
             if now > next_t:
-                # Geç kaldık: kaçırılan tikler ATLANIR (Karar 7), ızgaraya yeniden otur.
+                # Geç kaldık: kaçırılan tikler ATLANIR, ızgaraya yeniden otur.
                 miss = math.floor((now - next_t) / PERIOD_S) + 1
                 skipped += miss
                 next_t += miss * PERIOD_S
@@ -140,7 +140,7 @@ def main():
             if link is not None:
                 act, rtt = link.exchange_frame(frame, m.seq, PERIOD_S)
                 if act is None:
-                    ok = 0   # kayıp: Karar 6, son komut korunur (burada komut yok)
+                    ok = 0   # kayıp: son komut korunur (burada komut yok)
                 else:
                     ok = 1 if check(m, act) else 2   # 2 = cevap geldi ama içerik yanlış
                     rtt_ms = rtt * 1e3

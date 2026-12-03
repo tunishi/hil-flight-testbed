@@ -4,7 +4,7 @@ Köprü <-> FlightGear bağlantısı (UDP, generic protocol, metin modu).
   FlightGear -> köprü : flightgear/hil_sensor_out.xml, port 5500, satır başına bir durum
   köprü -> FlightGear : flightgear/hil_ctrl_in.xml,   port 5501, "aileron,elevator,rudder,throttle"
 
-FlightGear kendi saatinde serbest koşar (kilitli adım yapılamadı, Karar 6);
+FlightGear kendi saatinde serbest koşar (kilitli adım yapılamadı);
 köprü her zaman EN SON gelen durumu kullanır, kuyrukta bekleyen eski satırları
 atar. Aksi halde köprü bir kez gecikirse sonsuza kadar geçmişte kalır.
 """

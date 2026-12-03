@@ -4,7 +4,7 @@ Köprü <-> kart bağlantısı (USB CDC sanal seri port, ICD çerçeveleri).
 Kart USB'de VID:PID 0483:5740 ile görünür (firmware/src/usbd_desc.c). Baud
 ayarı USB'de anlamsızdır; pyserial bir değer istediği için verilir.
 
-Zaman aşımı davranışı (DESIGN.md Karar 6): exchange() cevabı en geç verilen
+Zaman aşımı davranışı: exchange() cevabı en geç verilen
 süreye kadar bekler; gelmezse None döner ve çağıran son geçerli komutu korur.
 Geç gelen cevap bir sonraki exchange() sırasında seq'inden tanınır, atılır ve
 `late` sayacına yazılır.

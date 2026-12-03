@@ -1,9 +1,9 @@
 """
 Senaryo: olay listesi + kabul kriterleri (tests/senaryolar/*.yaml).
 
-Köprü senaryoyu yürütür (DESIGN.md, Mimari): hedef değişiklikleri otopilota
-command ile gider, arızalar köprünün sensör modelinde bindirilir (Karar 2;
-otopilot ve kart habersizdir). Senaryo uçaktan bağımsızdır: adımlar göreli
+Köprü senaryoyu yürütür: hedef değişiklikleri otopilota
+command ile gider, arızalar köprünün sensör modelinde bindirilir
+(otopilot ve kart habersizdir). Senaryo uçaktan bağımsızdır: adımlar göreli
 (+50 m, +30°, +3 m/s), başlangıç hâli tezgâhın sabit başlangıcıdır
 (aircraft/<ad>.yaml bench + flightgear/start_fg.py).
 
@@ -31,7 +31,7 @@ Olay zamanı kayıt başından saniyedir. Hedef olayları otopilot devredeyken
 uygulanır (devreye giriş align_time + 1 s'de); arızalar zamanında başlar.
 `duration` verilmeyen arıza kalıcıdır (gyro_bias hep kalıcı).
 
-Arızaların bindirildiği yer (Karar 2: kart ve otopilot habersiz):
+Arızaların bindirildiği yer (kart ve otopilot habersiz):
   sensör modeli   gyro_bias, gps_loss, imu_freeze, gyro_saturation
   köprü ↔ kart    packet_loss (paket hiç yollanmaz, kart o tik adım atmaz),
                   crc_error (HIL: sensör çerçevesinin bir baytı bozulur, kart CRC

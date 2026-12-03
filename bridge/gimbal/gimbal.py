@@ -13,7 +13,7 @@ tek şey bu):
     sin α = sin φ · cos θ
     tan β = tan θ / cos φ
 Küçük açılarda α ≈ φ, β ≈ θ; 30°/30°'de fark ~4°. Yaw fiziksel yapılmaz
-(ivmeölçer yaw'ı göremez; DESIGN.md "Fiziksel sensör katmanı").
+(ivmeölçer yaw'ı göremez).
 """
 import math
 import os

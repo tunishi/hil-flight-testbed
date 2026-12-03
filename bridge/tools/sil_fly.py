@@ -5,7 +5,7 @@ Her 100 Hz tikte:
   FlightGear durumu -> transform -> sensör hata modelleri (tek seed)
   -> otopilot C çekirdeği (autopilot/sil.py, ctypes) -> kumandalar FlightGear'a
 
-SIL: kartın yerinde aynı C kodunun DLL'i var (Karar 5).
+SIL: kartın yerinde aynı C kodunun DLL'i var.
 HIL (--hil): aynı C kodu STM32F411'de koşar; köprü sensör çerçevesini USB
 üzerinden yollar, kart aktüatör + telemetri (kestirim) ile cevaplar. Senaryo,
 kayıt ve grafik iki modda aynıdır; kayıt data/sil/ ya da data/hil/ altına.
@@ -29,7 +29,7 @@ Akış:
      girer. Kayıtta "link" sütunu, sonunda kesinti/toparlanma süreleri.
 
 Önce: flightgear/start_hil_havada.bat; FlightGear açıldıktan sonra ~20 s
-bekle (açılıştaki arazi yükleme donmaları, DESIGN.md "FlightGear donmaları").
+bekle (açılıştaki arazi yükleme donmaları).
 
 Kullanım:
   python bridge/tools/sil_fly.py                    # motoru çalıştırır, 160 s
@@ -74,7 +74,7 @@ from bridge.transform.kinematics import isa_altitude  # noqa: E402
 PERIOD_S = 1.0 / TICK_HZ
 GIMBAL_ADDR = ("127.0.0.1", 5601)   # --gimbal: bridge/tools/gimbal_taklit.py dinler
 # Yer istasyonunun (gcs/) emirleri buraya gelir (JSON). Köprü dinler; yer istasyonu
-# seri portu paylaşmaz (Karar 9). Emir senaryoya o anki zamanla olay olarak eklenir,
+# seri portu paylaşmaz. Emir senaryoya o anki zamanla olay olarak eklenir,
 # böylece kayıt başlığındaki "olaylar"a düşer ve replay/değerlendirme onu görür.
 CMD_ADDR = ("127.0.0.1", 5602)
 # HIL: aktüatörden sonra telemetrinin gelmesi için en fazla bu kadar beklenir.
@@ -82,7 +82,7 @@ CMD_ADDR = ("127.0.0.1", 5602)
 # tik için boş kalır, kumanda etkilenmez.
 TELEM_WAIT_S = 0.002
 # FlightGear bu kadar süre yeni durum yollamazsa "dünya durdu" sayılır
-# (DESIGN.md "FlightGear donmaları"; en uzunu 3,7 s ölçüldü). Normalde durumlar
+# (arazi yükleme donmaları; en uzunu 3,7 s ölçüldü). Normalde durumlar
 # ~12 ms arayla gelir.
 STALE_S = 0.05
 
@@ -114,7 +114,7 @@ PKT_STREAM = 100            # paket kaybı/CRC rastgele akışı (sensörler 1�
 MAX_DELAY_TICKS = 100       # packet_delay en fazla 1 s
 
 # Kart kaybı (HIL). Son geçerli aktüatörden bu kadar süre sonra tezgâh
-# kanatları düzler; daha kısa aksaklıklarda son kumanda korunur (Karar 6).
+# kanatları düzler; daha kısa aksaklıklarda son kumanda korunur.
 FAILSAFE_S = 0.5
 RECONNECT_EVERY_S = 0.3   # kopukken kart bu aralıkla aranır
 LINK_DOWN, LINK_OK, LINK_ALIGN = 0, 1, 2
@@ -471,7 +471,7 @@ class HilAutopilot(CardLoss):
 
     def exchange(self, t):
         """Tik anında. (aktüatör|None, telemetri|None). Zaman aşımında çağıran
-        son geçerli kumandayı korur (Karar 6)."""
+        son geçerli kumandayı korur."""
         if not self.link.connected:
             self.ok, self.rtt_ms, self.comp_us, self.period_us, self.ap_us = 0, -1.0, -1.0, -1.0, -1.0
             return None, None
@@ -497,7 +497,7 @@ class HilAutopilot(CardLoss):
 
 
 def set_high_priority():
-    """Köprü sürecini Windows'ta HIGH_PRIORITY_CLASS'a alır (Karar 6, serbest koşum).
+    """Köprü sürecini Windows'ta HIGH_PRIORITY_CLASS'a alır (serbest koşum).
     REALTIME bilerek kullanılmaz: busy-wait eden süreç USB/girdi kesmelerini
     işleyen sistem iş parçacıklarını aç bırakabilir. Döner: "high" ya da "normal"."""
     if sys.platform != "win32":
@@ -639,7 +639,7 @@ def main():
     engaged = False
     tgt = [0.0, 0.0, args.hiz]
     fault = 0
-    # Paket kaybı / bozuk CRC seçimi kendi akışından (Karar 11): her tikte iki
+    # Paket kaybı / bozuk CRC seçimi kendi akışından: her tikte iki
     # sayı çekilir, arıza olsun olmasın, ki dizisi arızadan bağımsız kalsın.
     pkt_rng = np.random.default_rng([args.seed, PKT_STREAM])
     cmd_hist = collections.deque(maxlen=MAX_DELAY_TICKS + 1)   # packet_delay: kartın son kumandaları
@@ -727,7 +727,7 @@ def main():
                 roll_cmd, pitch_cmd = (e.roll_cmd, e.pitch_cmd) if e is not None else (math.nan, math.nan)
                 # Kart devrede değilse (command henüz ulaşmadı) yüzeyleri nötr
                 # yollar; o kumandayı FG'ye iletmeyiz. Zaman aşımında da son
-                # geçerli kumanda korunur (Karar 6).
+                # geçerli kumanda korunur.
                 cmd = None
                 if act is not None and ap.card_engaged:
                     cmd = (act.aileron, act.elevator, act.rudder, act.throttle)

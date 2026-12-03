@@ -4,10 +4,10 @@ QGroundControl'e MAVLink telemetri yayını.
 QGC varsayılan olarak UDP 14550'yi dinler ve oradan gelen araca kendiliğinden
 bağlanır; ayar gerekmez. QGC'nin seri port otomatik bağlantısı kapatılmalı
 (Application Settings > General > AutoConnect: yalnız UDP): kart 0483:5740
-olarak görünür, QGC portu kaparsa köprü açamaz (Karar 9: yer istasyonu kartın
+olarak görünür, QGC portu kaparsa köprü açamaz (yer istasyonu kartın
 portunu paylaşmaz).
 
-Bu projede QGC yalnız izleme ekranıdır (Karar 9); komutlar köprüden ve yer
+Bu projede QGC yalnız izleme ekranıdır; komutlar köprüden ve yer
 istasyonundan gelir. Yine de QGC bağlanınca araca standart sorular sorar ve
 cevap alamazsa hata penceresi açar. poll() bunların en küçük cevaplarını verir:
   PARAM_REQUEST_LIST/READ   -> tek parametre (SYSID_THISMAV)
@@ -22,7 +22,7 @@ Mesajlar ve oranları (100 Hz tikten bölmeyle):
   GLOBAL_POSITION_INT 10 Hz   harita — konum GPS SENSÖRÜNÜN ham çıktısı
   GPS_RAW_INT          5 Hz   GPS durumu
 
-Konum kestirim değildir: tamamlayıcı filtre yatay konum kestirmez (Karar 3);
+Konum kestirim değildir: tamamlayıcı filtre yatay konum kestirmez;
 haritadaki iz GPS modelinin hatalarını (gecikme, yavaş kayma) olduğu gibi
 taşır. Tutum, irtifa, dikey hız ve hava hızı kartın (SIL'de DLL'in) kendi
 kestirimidir.

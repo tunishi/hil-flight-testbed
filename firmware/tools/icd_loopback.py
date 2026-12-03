@@ -11,8 +11,8 @@ loopback_fill). Bu betik:
   - gidiş-dönüş süresini (PC) ve periyot/hesap süresini (kart DWT) kaydeder
 
 Tempo kuralı: bir tik geç kalırsa kaçırılan tikler ATLANIR, art arda
-yollanmaz (DESIGN.md Karar 7 notu). Cevap bir tik süresi (10 ms) içinde
-gelmezse kayıp sayılır (Karar 6).
+yollanmaz (birikmiş tikler kartı boğmasın). Cevap bir tik süresi (10 ms) içinde
+gelmezse kayıp sayılır.
 
 Kullanım:
   python icd_loopback.py                  # 2000 paket (20 s), %1 bozuk çerçeve

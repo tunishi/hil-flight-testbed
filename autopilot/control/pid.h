@@ -1,5 +1,5 @@
 /*
- * Basit PID (DESIGN.md Karar 12).
+ * Basit PID.
  *
  * Türev ölçümden alınır (referans basamağında türev tekmesi olmasın).
  * Anti-windup: çıkış doymuşken integral o yöne büyümez (koşullu integral).

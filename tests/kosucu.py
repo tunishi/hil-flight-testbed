@@ -1,6 +1,6 @@
 """
 Senaryo koşucusu: senaryoları sırayla uçurur, her kaydı kabul kriterlerine göre
-ölçer, GEÇTİ/KALDI tablosu yazar (DESIGN.md, Test senaryoları).
+ölçer, GEÇTİ/KALDI tablosu yazar.
 
 Test kampanyası arayüzden tıklanarak değil buradan koşulur. Her senaryo bir
 sil_fly.py uçuşudur (--senaryo, --fg-reset, --hazirlikta-duzle: sabit başlangıç).

@@ -39,7 +39,7 @@ icd_gen = os.path.join(repo, "icd", "generated")
 env.Append(CPPPATH=[icd_c, icd_gen])
 env.BuildSources(os.path.join("$BUILD_DIR", "icd"), icd_c)
 
-# Otopilot çekirdeği: SIL DLL'iyle aynı kaynak (Karar 5). Python dosyaları ve
+# Otopilot çekirdeği: SIL DLL'iyle aynı kaynak. Python dosyaları ve
 # testler derlemeye girmez; yalnız .c'ler.
 ap = os.path.join(repo, "autopilot")
 env.Append(CPPPATH=[os.path.join(ap, "include"), ap])
@@ -66,7 +66,7 @@ env.BuildSources(
     src_filter=["+<usbd_cdc.c>"],
 )
 
-# --- 4. Karar 4 kontrolü (derleme sonrası) ---
+# --- 4. Float kuralı kontrolü (derleme sonrası) ---
 # -Wdouble-promotion yalnız bizim kaynaklarımızı görür; derlenmiş kütüphanenin
 # içinden sızan double'ı (ör. GCC 7.2.1 newlib powf) ya da yanlış ABI'yi
 # (soft-float, nofp kütüphaneleri) görmez. Bunlar ancak bağlanmış ikili
@@ -82,10 +82,10 @@ def check_no_soft_fp(target, source, env):
     out = subprocess.check_output([nm, str(target[0])], text=True)
     bad = sorted({m.group(0) for m in SOFT_FP.finditer(out)})
     if bad:
-        sys.stderr.write("HATA (Karar 4): ikili dosyada yazilim float/double fonksiyonu var: "
+        sys.stderr.write("HATA: ikili dosyada yazilim float/double fonksiyonu var: "
                          + ", ".join(bad) + "\n")
         env.Exit(1)
-    print("Karar 4: yazilim float/double fonksiyonu yok (FPU, tek hassasiyet)")
+    print("Float kurali: yazilim float/double fonksiyonu yok (FPU, tek hassasiyet)")
 
 
 env.AddPostAction("$BUILD_DIR/${PROGNAME}.elf", check_no_soft_fp)

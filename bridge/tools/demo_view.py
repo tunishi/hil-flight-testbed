@@ -2,7 +2,7 @@
 Komisyon gösterisi için canlı pencere: sil_fly.py'nin localhost UDP 5600
 yayınını dinler, uçuşun tamamını baştan sona çizer.
 
-Karar 9'daki ayrımı izler: köprü yayınlar, pencere yalnız dinler; kapatılması
+Yer istasyonu ayrımını izler: köprü yayınlar, pencere yalnız dinler; kapatılması
 ya da takılması uçuşu etkilemez. Kendi yer istasyonu (gcs/) değil, gösteri
 penceresi. live_view.py sensör ayrıntısı içindir (son 20 s), bu ise "kart
 uçağı uçuruyor, kablo çekilince ne oluyor" sorusuna cevap verir.

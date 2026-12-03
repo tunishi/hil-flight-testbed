@@ -116,7 +116,7 @@ def test_surum_istegi_kabul():
 
 
 def test_diger_komutlar_desteklenmiyor():
-    # QGC yalnız izleme ekranı: ör. arm komutu kabul edilmez (Karar 9)
+    # QGC yalnız izleme ekranı: ör. arm komutu kabul edilmez
     r = answer(lambda q: q.command_long_encode(1, 1, mav.MAV_CMD_COMPONENT_ARM_DISARM, 0, 1, 0, 0, 0, 0, 0, 0))
     assert [m.get_type() for m in r] == ["COMMAND_ACK"]
     assert r[0].command == mav.MAV_CMD_COMPONENT_ARM_DISARM

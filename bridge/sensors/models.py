@@ -2,10 +2,10 @@
 Sensör hata modelleri: ideal sensör okuması (bridge/transform) -> gerçek sensör.
 
 Her sensör kendi oranında örneklenir; köprünün tik sayacı (100 Hz) zamanın
-efendisidir (Karar 6). Örnek alınmayan tiklerde sensör son değerini ve son
+efendisidir. Örnek alınmayan tiklerde sensör son değerini ve son
 zaman damgasını korur; otopilot yeni örneği damganın değişmesinden anlar.
 
-Rastgelelik (Karar 11): tek bir seed. Her sensör o seed'den kendi sabit akış
+Rastgelelik: tek bir seed. Her sensör o seed'den kendi sabit akış
 numarasıyla ayrı bir üreteç alır ([seed, akış_no]). Böylece bir sensöre yeni
 bir hata terimi eklemek ötekilerin ürettiği diziyi KAYDIRMAZ; eski kayıtlar
 diğer sensörler için aynen tekrar üretilebilir.
@@ -169,7 +169,7 @@ class SensorSuite:
     Bütün sensörler + paketleme. Her köprü tikinde bir kez step() çağrılır.
 
     `tick`, köprünün 100 Hz ızgarasındaki tik numarasıdır. Serbest koşumda tik
-    atlanırsa (Karar 7) atlanan numara verilir; bir sensörün örnek anı atlanan
+    atlanırsa atlanan numara verilir; bir sensörün örnek anı atlanan
     aralığa düştüyse ilk fırsatta örneklenir. Gecikme hatları ve rastgele
     yürüyüşler çağrı başına ilerler; atlama nadir olduğu için bu sapma ihmal.
     """
@@ -190,7 +190,7 @@ class SensorSuite:
         self.seq = 0
         self.msg = icd.Sensor()
         # Arıza enjeksiyonu: senaryo/çağıran ayarlar. Örnekler yine çekilir ki
-        # rastgele diziler arızalı ve arızasız koşuda aynı kalsın (Karar 11).
+        # rastgele diziler arızalı ve arızasız koşuda aynı kalsın.
         self.gyro_fault = np.zeros(3)     # jiroskop çıktısına eklenen ani bias [rad/s]
         self.gps_lost = False             # True: GPS fix yok, mesaj güncellenmez
         # True: IMU (jiro + ivme) son değerinde takılı. Damga ilerler, geçerli

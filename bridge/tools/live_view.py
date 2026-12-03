@@ -2,7 +2,7 @@
 Canlı görüntüleyici — chain_demo.py'nin localhost UDP 5600 telemetrisini çizer.
 
 Kendi yer istasyonunun (gcs/, hafta 8-9) ilk denemesi değil, demoya yetecek
-kadar küçük bir pencere. Karar 9'daki ayrımı şimdiden izler: köprü yayınlar,
+kadar küçük bir pencere. Yer istasyonu ayrımını şimdiden izler: köprü yayınlar,
 görüntüleyici yalnız dinler; kapatılması köprüyü etkilemez.
 
 Kullanım: python bridge/tools/live_view.py [--pencere 20]

@@ -7,10 +7,10 @@ Başlatma: "Uçuşu başlat" → (isteğe bağlı) FlightGear + QGC açılıp di
 serbest uçuş (sil_fly.py, süre 0 = Bitir'e kadar) ya da tek senaryo
 (tests/kosucu.py; süre, seed ve olaylar YAML'dan, sonunda GEÇTİ/KALDI).
 
-Karar 9: yer istasyonu kartın seri portuna dokunmaz. Uçuşu başlatan ve kartla
+Yer istasyonu kartın seri portuna dokunmaz. Uçuşu başlatan ve kartla
 konuşan sil_fly.py'dir; emirler köprüye gider, köprü onları senaryoya olay
 olarak ekler (kayıt başlığına düşer). Arıza köprünün sensör modelinde
-bindirilir (Karar 2), kart habersizdir. Uçuş komut satırından başlatılmışsa
+bindirilir, kart habersizdir. Uçuş komut satırından başlatılmışsa
 da yayın aynı şekilde görünür.
 """
 import csv

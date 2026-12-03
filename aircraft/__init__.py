@@ -1,8 +1,8 @@
 """
 Uçağa özel ayarlar: aircraft/<ad>.yaml (tek kaynak).
 
-Senaryolar ve otopilot çekirdeği uçaktan bağımsız kalır (DESIGN.md, Test
-senaryoları); uçağa bağlı her şey buradadır: FlightGear açılışı, motor
+Senaryolar ve otopilot çekirdeği uçaktan bağımsız kalır (aynı
+senaryo her uçakta koşabilsin diye); uçağa bağlı her şey buradadır: FlightGear açılışı, motor
 çalıştırma, hedef hız, tezgâhın kanat düzleyicisi ve otopilot kazançları.
 
 İki tüketici, aynı dosya:

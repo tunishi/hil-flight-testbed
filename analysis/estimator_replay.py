@@ -1,7 +1,7 @@
 """
 Kestirim replay'i: kaydedilmiş canlı zincir akışını (data/chain/*.csv) otopilot
 C çekirdeğinden offline geçirir ve kestirimi FlightGear'ın gerçeğiyle
-karşılaştırır (Karar 11: kayıt + replay).
+karşılaştırır (kayıt + replay).
 
 Aynı C kodu iki kez koşar:
   filtre         : varsayılan kazançlar (ivmeölçer + manyetometre düzeltmesi açık)
