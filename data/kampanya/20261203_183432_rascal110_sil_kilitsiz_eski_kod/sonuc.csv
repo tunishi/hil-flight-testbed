@@ -1,0 +1,6 @@
+senaryo,kayit,kriter,deger,esik,sonuc
+heading_180 (v2),data/sil/sil_seed42_20261203_183430.csv,yon_degisimi roll [40–60 s],4.0,<= 0,KALDI
+heading_180 (v2),data/sil/sil_seed42_20261203_183430.csv,takip_maks heading (kestirim) [100–130 s],0.07968963827937614,<= 3,GEÇTİ
+heading_180 (v2),data/sil/sil_seed42_20261203_183430.csv,mutlak_maks roll [40–130 s],25.7943,<= 35,GEÇTİ
+heading_180 (v2),data/sil/sil_seed42_20261203_183430.csv,takip_maks irtifa [40–130 s],0.7310900761192443,<= 10,GEÇTİ
+heading_180 (v2),data/sil/sil_seed42_20261203_183430.csv,kestirim_maks roll [40–130 s],0.85054436464236,<= 5,GEÇTİ

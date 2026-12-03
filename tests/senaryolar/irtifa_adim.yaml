@@ -1,6 +1,6 @@
 name: irtifa_adim
 description: İrtifa adım cevabı +50 m (öncelik 1).
-criteria_version: 1
+criteria_version: 2
 seed: 42
 duration: 160
 events:

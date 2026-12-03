@@ -1,6 +1,6 @@
 name: duz_ucus
 description: Düz uçuş tutma, 10 dakika (öncelik 1). Olay yok.
-criteria_version: 1
+criteria_version: 2
 seed: 42
 duration: 600
 events: []

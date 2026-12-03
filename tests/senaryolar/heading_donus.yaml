@@ -1,6 +1,6 @@
 name: heading_donus
 description: Heading dönüşü +30° (öncelik 2).
-criteria_version: 1
+criteria_version: 2
 seed: 42
 duration: 120
 events:

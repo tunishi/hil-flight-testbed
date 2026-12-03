@@ -16,7 +16,11 @@ Metrikler (zamanlar kayıt başından saniye; window verilmezse devreye girişte
   takip_rms / takip_maks     gerçek − hedef (source: kestirim ile kestirim − hedef)
   kestirim_rms / kestirim_maks   kestirim − gerçek
   mutlak_maks                en büyük |gerçek| (ör. yatış: arızada uçak ne kadar yattı)
+  yon_degisimi               yalnız roll: pencerede dış halkanın roll komutunun kaç kez yön
+                             değiştirdiği (|komut| > `esik` derece, vars. 5, olan tikler
+                             arasında). 180° dönüşte yön kararsızlığını sayar (2026-12-03)
   yukselme_s, asim_yuzde, oturma_s   event. olayın adım cevabı (gerçek; source: kestirim);
+                             asim_yuzde: yanıt adımın %90'ına varmadıysa ∞ (sürüm 2);
                              adım büyüklüğü hedefteki sıçramadan; pencere: olaydan sonraki
                              olaya ya da `span` saniyeye kadar (varsayılan 60)
   toparlanma_s               event. olaydan sonra kestirim hatasının en büyük olduğu andan
@@ -61,6 +65,8 @@ def series(c, signal, kind):
         return {"gercek": c["heading"], "kestirim": np.degrees(c["est_yaw"]),
                 "hedef": np.degrees(c["tgt_hdg"])}[kind]
     if signal in ("roll", "pitch"):
+        if kind == "komut":
+            return np.degrees(c[f"{signal}_cmd"])
         if kind == "hedef":
             raise ValueError(f"{signal} icin hedef yok")
         return {"gercek": c[signal], "kestirim": np.degrees(c[f"est_{signal}"])}[kind]
@@ -108,7 +114,13 @@ def step_response(c, crit, events):
     tm = t[m]
     metric = crit["metric"]
     if metric == "asim_yuzde":
-        return (np.nanmax(rel) - 1.0) * 100.0
+        # criteria_version 2: yanıt adımın %90'ına hiç varmadıysa aşım tanımsız
+        # (ters yöne gitti ya da oturmadı) → ∞, KALDI. Sürüm 1'de ham değer
+        # dönüyordu; ters yöndeki uçuş negatif çıkıp "≤ eşik"ten GEÇTİ alıyordu.
+        # Hedefi geçmeyen yanıtın aşımı 0.
+        if not np.nanmax(rel) >= 0.9:
+            return math.inf
+        return max(0.0, (np.nanmax(rel) - 1.0) * 100.0)
     if metric == "yukselme_s":
         if np.nanmax(rel) < 0.9:
             return math.inf
@@ -156,6 +168,10 @@ def evaluate_one(c, crit, events):
         return float(np.sqrt(np.mean(d ** 2))) if metric.endswith("rms") else float(np.abs(d).max())
     if metric in ("asim_yuzde", "yukselme_s", "oturma_s"):
         return float(step_response(c, crit, events))
+    if metric == "yon_degisimi":
+        x = series(c, signal, "komut")[window_mask(c, crit)]
+        x = x[np.isfinite(x) & (np.abs(x) > crit.get("esik", 5.0))]
+        return float(np.count_nonzero(np.diff(np.sign(x))))
     if metric == "toparlanma_s":
         return float(recovery(c, crit, events))
     raise ValueError(f"bilinmeyen metrik: {metric}")
@@ -169,7 +185,7 @@ def describe(crit):
         parts.append(f"olay {crit['event']}")
     if crit.get("window"):
         parts.append(f"[{crit['window'][0]:g}–{crit['window'][1]:g} s]")
-    if "esik" in crit:
+    if "esik" in crit and crit["metric"] != "yon_degisimi":
         parts.append(f"< {crit['esik']:g} {UNITS[crit['signal']]}")
     return " ".join(parts)
 

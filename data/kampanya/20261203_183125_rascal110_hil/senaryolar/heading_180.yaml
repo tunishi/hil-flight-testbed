@@ -1,0 +1,14 @@
+name: heading_180
+description: Heading dönüşü +180° (hedef tam arkada; dönüş yönü kararsızlığı sınanır).
+criteria_version: 2
+seed: 42
+duration: 130
+events:
+  - {t: 40, type: heading_step, value: 180}
+criteria:
+  # Aşım/oturma kullanılmadı: adım ±180° olduğu için adımın yönü tanımsız.
+  - {metric: yon_degisimi,  signal: roll,    window: [40, 60], max: 0}
+  - {metric: takip_maks,    signal: heading, source: kestirim, window: [100, 130], max: 3.0}
+  - {metric: mutlak_maks,   signal: roll,    window: [40, 130], max: 35.0}
+  - {metric: takip_maks,    signal: irtifa,  window: [40, 130], max: 10.0}
+  - {metric: kestirim_maks, signal: roll,    window: [40, 130], max: 5.0}

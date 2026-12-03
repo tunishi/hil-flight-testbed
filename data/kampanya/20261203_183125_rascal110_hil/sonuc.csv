@@ -1,0 +1,6 @@
+senaryo,kayit,kriter,deger,esik,sonuc
+heading_180 (v2),data/hil/hil_seed42_20261203_183123.csv,yon_degisimi roll [40–60 s],0.0,<= 0,GEÇTİ
+heading_180 (v2),data/hil/hil_seed42_20261203_183123.csv,takip_maks heading (kestirim) [100–130 s],0.08486692167019783,<= 3,GEÇTİ
+heading_180 (v2),data/hil/hil_seed42_20261203_183123.csv,mutlak_maks roll [40–130 s],25.7538,<= 35,GEÇTİ
+heading_180 (v2),data/hil/hil_seed42_20261203_183123.csv,takip_maks irtifa [40–130 s],0.6817919775760402,<= 10,GEÇTİ
+heading_180 (v2),data/hil/hil_seed42_20261203_183123.csv,kestirim_maks roll [40–130 s],0.9295930274666944,<= 5,GEÇTİ

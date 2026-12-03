@@ -1,6 +1,6 @@
 name: gps_kaybi
 description: 10 s GPS kaybı. Otopilot GPS kullanmıyor; etkilenmemeli.
-criteria_version: 1
+criteria_version: 2
 seed: 42
 duration: 100
 events:

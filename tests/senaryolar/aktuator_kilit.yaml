@@ -1,6 +1,6 @@
 name: aktuator_kilit
 description: Aileron düz uçuşta 10 s o anki değerinde kilitlenir; kilitliyken +30° dönüş istenir. Uçak kararlı kalmalı, kilit açılınca birikmiş integral sıçrama yapmamalı.
-criteria_version: 1
+criteria_version: 2
 seed: 42
 duration: 120
 events:

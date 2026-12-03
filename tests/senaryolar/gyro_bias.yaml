@@ -1,6 +1,6 @@
 name: gyro_bias
 description: Roll jiroskobuna ani +2 °/s bias (kalıcı). Filtre bias'ı öğrenip toparlamalı, uçak kontrolü kaybetmemeli.
-criteria_version: 1
+criteria_version: 2
 seed: 42
 duration: 200
 events:

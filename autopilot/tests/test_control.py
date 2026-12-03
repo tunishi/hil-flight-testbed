@@ -75,3 +75,54 @@ def test_yavassa_gaz_artar():
     o = engaged_output(truth(), spd_ref=V + 2.0, seconds=3.0)
     assert o[0, 3] > 0.65
     assert o[-1, 3] > o[0, 3]
+
+
+def test_180_derece_donuste_yon_kilitli():
+    """Hedef tam arkadayken (±180°) hata işareti dönüp durabilir; dönüş yönü
+    bir kez seçilip korunmalı. Kilit yokken uçuşta roll komutu ~1 s içinde
+    7 kez +25° ↔ −25° gidip geldi (hil_seed42_20261201_003749, 345. s): ilk
+    yatışın ters yalpası heading'i 180°'nin öbür yanına itiyordu. Burada
+    gerçek heading ±2°, 0,5 Hz salınır (jiroskop buna uygun yaw hızını görür)
+    ve hedef, devreye almadaki KESTİRİMİN tam arkasıdır."""
+    A, w, psi0 = math.radians(2.0), 2 * math.pi * 0.5, 1.0
+
+    def tr_at(t):
+        tr = truth(psi=psi0 + A * math.sin(w * t))
+        tr.gyro[:] = [0.0, 0.0, A * w * math.cos(w * t)]
+        return tr
+
+    suite = SensorSuite(3)
+    ap = Autopilot()
+    k = 0
+    for k in range(6 * TICK_HZ):
+        o = ap.step(sensors_from_icd(suite.step(tr_at(k * DT), k)), DT)
+    ap.set_targets(isa_altitude(truth().baro_pa), (o.est.yaw + math.pi) % (2 * math.pi), V)
+    roll_cmd = []
+    for j in range(5 * TICK_HZ):
+        k += 1
+        roll_cmd.append(ap.step(sensors_from_icd(suite.step(tr_at(k * DT), k)), DT).roll_cmd)
+    roll_cmd = np.array(roll_cmd)
+    signs = np.sign(roll_cmd[np.abs(roll_cmd) > 1e-3])
+    assert len(signs) > 0
+    assert np.all(signs == signs[0]), f"yon {np.count_nonzero(np.diff(signs))} kez degisti"
+
+
+def test_yon_kilidi_yeni_kucuk_hedefi_ters_cevirmez():
+    """Kilitliyken hedef yakın bir yöne değişirse kısa yoldan dönülmeli
+    (kilit büyük hatada geçerli, küçük hatada bırakılır)."""
+    tr = truth(psi=1.0)
+    suite = SensorSuite(3)
+    ap = Autopilot()
+    k = 0
+    for k in range(6 * TICK_HZ):
+        ap.step(sensors_from_icd(suite.step(tr, k)), DT)
+    ap.set_targets(isa_altitude(tr.baro_pa), (1.0 + math.pi) % (2 * math.pi), V)
+    for j in range(2 * TICK_HZ):
+        k += 1
+        ap.step(sensors_from_icd(suite.step(tr, k)), DT)
+    # yeni hedef: 20° sol (kısa yol sola, roll komutu negatif olmalı)
+    ap.set_targets(isa_altitude(tr.baro_pa), 1.0 - math.radians(20.0), V)
+    for j in range(TICK_HZ):
+        k += 1
+        o = ap.step(sensors_from_icd(suite.step(tr, k)), DT)
+    assert o.roll_cmd < 0.0

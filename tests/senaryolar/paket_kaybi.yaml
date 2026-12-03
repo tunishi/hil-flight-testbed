@@ -1,6 +1,6 @@
 name: paket_kaybi
 description: 130 s boyunca tiklerin %5'inde sensör paketi karta gitmez (kart o tik adım atmaz, son kumanda korunur); bu sırada +50 m ve +30° adımları. Kararlılık bozulmamalı.
-criteria_version: 1
+criteria_version: 2
 seed: 42
 duration: 160
 events:

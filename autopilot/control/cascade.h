@@ -36,6 +36,7 @@ typedef struct {
     pid_ctrl vz, spd;           /* dış */
     float roll_cmd, pitch_cmd, throttle;
     float p_cmd, q_cmd, r_cmd;
+    int32_t turn_dir;           /* büyük heading hatasında seçilen dönüş yönü: +1 sağ, -1 sol, 0 yok */
     uint32_t tick;
 } cascade_state;
 

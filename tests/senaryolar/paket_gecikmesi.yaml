@@ -1,6 +1,6 @@
 name: paket_gecikmesi
 description: 130 s boyunca kartın kumandası FlightGear'a 50 ms geç uygulanır (5 tik taşıma gecikmesi); bu sırada +50 m ve +30° adımları. Kararlılık payı yetmeli.
-criteria_version: 1
+criteria_version: 2
 seed: 42
 duration: 160
 events:

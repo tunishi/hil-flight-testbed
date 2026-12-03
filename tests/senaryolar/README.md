@@ -1,4 +1,4 @@
-# Senaryolar (kabul kriterleri sürüm 1)
+# Senaryolar (kabul kriterleri sürüm 2)
 
 Her dosya: olay listesi + kabul kriterleri. Biçim `bridge/scenario.py`, metrikler `tests/kriterler.py`.
 Koşum: `python tests/kosucu.py --ucak rascal110` (hepsi) ya da dosya adı vererek.
@@ -51,4 +51,26 @@ arızanın nerede bindirildiği). Eşiklerin gerekçesi:
 negatif çıkar (ör. −150 %) ve "≤ eşik" kriteri GEÇTİ sayılır
 (`paket_gecikmesi`, ilk SIL kampanyası). Böyle bir uçuşta başka kriterler
 (irtifa takibi) KALDI verdiği için sonuç yanıltmadı, ama metrik düzeltilmeli
-(adım yönünde ilerleme yoksa KALDI). Düzeltme criteria_version 2 ile yapılacak.
+(adım yönünde ilerleme yoksa KALDI). Düzeltme criteria_version 2 ile yapıldı.
+
+## Sürüm 2 (2026-12-03): yalnız `asim_yuzde` tanımı, eşik değişmedi
+
+`asim_yuzde`: yanıt adımın %90'ına hiç varmadıysa değer ∞ (KALDI); hedefi
+geçmeyen yanıtın aşımı 0 (önceden negatif yazılıyordu). `yukselme_s` zaten aynı
+kuralla ∞ veriyordu, iki metrik artık tutarlı. Hiçbir eşik değişmedi. Sürüm 1
+kampanyaları yeni tanımla uçmadan yeniden değerlendirildi
+(`kosucu.py --degerlendir`); farkı `docs/rapor_icin_degisiklikler.md`'de.
+
+## Sürüm 2 eklemesi: heading_180 (2026-12-03, ilk koşudan önce)
+
+Geliştiricinin elle uçuşunda (`hil_seed42_20261201_003749`, 345. s) 180°'lik
+heading adımında dış halkanın roll komutu ~1 s içinde 7 kez +25° ↔ −25° gidip
+geldi; `cascade.c`'ye dönüş yönü kilidi eklendi. Senaryo bunu sınar:
+
+- **yon_degisimi (yeni metrik):** dönüş girişinde (40–60 s) roll komutu hiç yön
+  değiştirmemeli (|komut| > 5° tikleri arasında). Dönüş ~17 s sürer (25° yatış,
+  25 m/s ≈ 10 °/s); pencere bitişe yaklaşmayı içermez.
+- **heading (kestirim) 100–130 s ≤ 3°:** dönüş bitip oturmuş olmalı.
+- **yatış ≤ 35°, irtifa ≤ 10 m:** 180° uzun bir dönüş; 30°'lik adımdakinden (5 m)
+  gevşek, çünkü ~20 s 25° yatışta kalınır.
+- Aşım/oturma kullanılmadı: ±180° adımda adımın yönü tanımsız.

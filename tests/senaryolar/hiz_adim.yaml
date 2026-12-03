@@ -1,6 +1,6 @@
 name: hiz_adim
 description: Hız adım cevabı +3 m/s (öncelik 2), gaz tarafında.
-criteria_version: 1
+criteria_version: 2
 seed: 42
 duration: 120
 events:

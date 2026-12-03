@@ -1,6 +1,6 @@
 name: bozuk_crc
 description: 130 s boyunca sensör çerçevelerinin %5'i bozuk gider; kart CRC hatası sayıp reddeder, köprü zaman aşımında son kumandayı korur (HIL). SIL'de CRC yok, paket kaybıyla aynı. Bu sırada +50 m ve +30° adımları.
-criteria_version: 1
+criteria_version: 2
 seed: 42
 duration: 160
 events:
