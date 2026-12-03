@@ -21,7 +21,8 @@
  * Zamanlama (DWT çevrim sayacı, 1 çevrim = 1/96 MHz):
  *   period_cyc  : bu sensör çerçevesiyle bir öncekinin tamamlanması arası
  *   compute_cyc : çerçevenin tamamlanmasından aktüatör cevabının hazırlanmasına
- *                 kadar (otopilot modunda ap_step dahil — WCET'in ham verisi)
+ *                 kadar (USB kütüphanesi + çözme + ap_step)
+ *   ap_cyc      : yalnız autopilot_fill (kestirim + kontrol) — WCET bunun en kötüsü
  * "Tamamlanma anı" = çerçevenin son baytını taşıyan USB paketinin kesmede
  * damgalandığı an. HIL'de kart pakete senkron çalışır (paket = tick, Karar 6).
  *
@@ -195,6 +196,7 @@ int main(void)
                 memcpy(&s, parser.payload, sizeof(s)); /* hizalı kopya */
                 memset(&a, 0, sizeof(a));
                 a.seq = s.seq;
+                uint32_t t_ap0 = DWT->CYCCNT;
 #ifdef ICD_LOOPBACK
                 loopback_fill(&s, &a);
 #else
@@ -202,6 +204,7 @@ int main(void)
                 autopilot_fill(&s, &a, &tm);
 #endif
                 uint32_t t_filled = DWT->CYCCNT;
+                a.ap_cyc = t_filled - t_ap0;
 
                 /* İşaretsiz çıkarma sayaç taşmasını (her ~44,7 s) doğru halleder. */
                 a.period_cyc = have_prev ? done - prev_done : 0U;

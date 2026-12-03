@@ -15,7 +15,7 @@ def test_crc16_ccitt_false_standart_vektor():
 
 def test_boyutlar_icd_ile_ayni():
     assert icd.Sensor.SIZE == 98
-    assert icd.Actuator.SIZE == 31
+    assert icd.Actuator.SIZE == 35
     assert struct.calcsize(icd.Sensor.FORMAT) == icd.Sensor.SIZE
 
 

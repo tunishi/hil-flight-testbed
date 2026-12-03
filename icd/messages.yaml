@@ -76,6 +76,7 @@ messages:
       - {name: throttle,    type: f32, doc: "0..1"}
       - {name: period_cyc,  type: u32, doc: "bu sensör paketiyle bir öncekinin tamamlanması arası [çevrim]"}
       - {name: compute_cyc, type: u32, doc: "paketin tamamlanmasından cevabın hazırlanmasına kadar [çevrim]"}
+      - {name: ap_cyc,      type: u32, doc: "yalnız otopilot adımı (kestirim + kontrol, autopilot_fill) [çevrim]; WCET bunun en kötüsü. Loopback'te loopback_fill"}
       - {name: rx_errors,   type: u16, doc: "kartın saydığı CRC/çerçeve hatası (taşarak sayar)"}
       - {name: status,      type: u8,  doc: "actuator_status bitleri (loopback derlemesinde: gelen valid maskesi)"}
 

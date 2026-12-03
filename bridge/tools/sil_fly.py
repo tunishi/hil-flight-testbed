@@ -92,7 +92,12 @@ COLS = CHAIN_COLS + [
     "est_roll", "est_pitch", "est_yaw", "est_alt", "est_vz", "est_airspeed",
     "est_bias_p", "est_bias_q", "est_bias_r",
     "ail", "ele", "rud", "thr", "roll_cmd", "pitch_cmd",
-    "tgt_alt", "tgt_hdg", "tgt_spd", "engaged", "fault", "link", "inj"]
+    "tgt_alt", "tgt_hdg", "tgt_spd", "engaged", "fault", "link", "inj",
+    # Zamanlama (hedef 4, analysis/zamanlama.py): kartın DWT'siyle paket periyodu
+    # ve yalnız otopilot adımı [µs] (SIL'de ve cevapsız tikte -1); köprünün tiki
+    # gerçekten başlattığı an [s, t0'dan] (çizelgedeki yeri (tick+1)/100 s) ve bu
+    # satırdan hemen önce atlanan tik sayısı (köprü kendi deadline'ını kaçırdı).
+    "card_period_us", "card_ap_us", "t_tick", "n_skip"]
 
 # Arıza enjeksiyonu. MPU6050'nin açılış bias'ı ±20 °/s'ye kadar çıkabiliyor
 # (veri sayfası); 2 °/s'lik ani kayma (ör. sıcaklık) gerçekçi. Kayıtlı uçuşta
@@ -420,6 +425,7 @@ class HilAutopilot(CardLoss):
         self.seq = 0
         # kayıt sütunları: card_ok, rtt_ms, card_compute_us, card_rx_errors
         self.ok, self.rtt_ms, self.comp_us, self.rx_err = -1, -1.0, -1.0, -1
+        self.period_us, self.ap_us = -1.0, -1.0
         self.rtts, self.comps = [], []
         self.next_try = 0.0
 
@@ -455,22 +461,24 @@ class HilAutopilot(CardLoss):
 
     def skip(self):
         """packet_loss: bu tikin paketi yollanmaz; kart o tik adım atmaz (paket = tik)."""
-        self.ok, self.rtt_ms, self.comp_us = 0, -1.0, -1.0
+        self.ok, self.rtt_ms, self.comp_us, self.period_us, self.ap_us = 0, -1.0, -1.0, -1.0, -1.0
         return None, None
 
     def exchange(self, t):
         """Tik anında. (aktüatör|None, telemetri|None). Zaman aşımında çağıran
         son geçerli kumandayı korur (Karar 6)."""
         if not self.link.connected:
-            self.ok, self.rtt_ms, self.comp_us = 0, -1.0, -1.0
+            self.ok, self.rtt_ms, self.comp_us, self.period_us, self.ap_us = 0, -1.0, -1.0, -1.0, -1.0
             return None, None
         act, rtt = self.link.exchange_frame(self.frame, self.seq, PERIOD_S)
         if act is None:
-            self.ok, self.rtt_ms, self.comp_us = 0, -1.0, -1.0
+            self.ok, self.rtt_ms, self.comp_us, self.period_us, self.ap_us = 0, -1.0, -1.0, -1.0, -1.0
             return None, None
         self.ok = 1
         self.rtt_ms = rtt * 1e3
         self.comp_us = act.compute_cyc / MCU_HZ * 1e6
+        self.period_us = act.period_cyc / MCU_HZ * 1e6
+        self.ap_us = act.ap_cyc / MCU_HZ * 1e6
         self.rx_err = act.rx_errors
         self.card_engaged = bool(act.status & icd.ActuatorStatus.ENGAGED)
         self.last_ok_t = t
@@ -481,6 +489,19 @@ class HilAutopilot(CardLoss):
 
     def close(self):
         self.link.close()
+
+
+def set_high_priority():
+    """Köprü sürecini Windows'ta HIGH_PRIORITY_CLASS'a alır (Karar 6, serbest koşum).
+    REALTIME bilerek kullanılmaz: busy-wait eden süreç USB/girdi kesmelerini
+    işleyen sistem iş parçacıklarını aç bırakabilir. Döner: "high" ya da "normal"."""
+    if sys.platform != "win32":
+        return "normal"
+    import ctypes
+    k = ctypes.windll.kernel32
+    k.GetCurrentProcess.restype = ctypes.c_void_p
+    ok = k.SetPriorityClass(ctypes.c_void_p(k.GetCurrentProcess()), 0x00000080)
+    return "high" if ok else "normal"
 
 
 def hdg_err_deg(est_yaw, tgt_yaw):
@@ -536,6 +557,8 @@ def main():
     ap_.add_argument("--konsol-kucult", action="store_true",
                      help="ucus baslayinca bu konsolu simge durumuna al (gosteri; q icin geri ac)")
     ap_.add_argument("--motor-yok", action="store_true", help="motoru calistirma (zaten calisiyorsa)")
+    ap_.add_argument("--oncelik-normal", action="store_true",
+                     help="kopru sureci normal oncelikte kossun (varsayilan HIGH; zamanlama karsilastirmasi icin)")
     ap_.add_argument("--mavlink-yok", action="store_true",
                      help="QGroundControl'e MAVLink yayinlama (varsayilan: UDP 14550'ye yayinlar)")
     ap_.add_argument("--gimbal", action="store_true",
@@ -627,6 +650,7 @@ def main():
         if args.konsol_kucult:
             minimize_console()
         gc.disable()
+        args.oncelik = "normal" if args.oncelik_normal else set_high_priority()
         t0 = time.perf_counter()
         next_t = t0 + PERIOD_S
         tick = 0
@@ -634,9 +658,11 @@ def main():
         last_new = time.perf_counter()
         while args.sure <= 0 or tick * PERIOD_S < args.sure:
             now = time.perf_counter()
+            n_skip = 0
             if now > next_t:
                 miss = math.floor((now - next_t) / PERIOD_S) + 1
                 skipped += miss
+                n_skip = miss
                 next_t += miss * PERIOD_S
                 tick += miss
             t = tick * PERIOD_S
@@ -688,6 +714,7 @@ def main():
 
             while time.perf_counter() < next_t:
                 pass
+            t_tick = time.perf_counter() - t0
             next_t += PERIOD_S
 
             if args.hil:
@@ -771,7 +798,8 @@ def main():
                          *np.degrees(tr.euler), tr.airspeed, *card,
                          m.imu_t_us, m.mag_t_us, m.baro_t_us, m.pitot_t_us, m.gps_t_us, m.valid,
                          *est[:9], *ctl, *est[9:], *tgt, int(engaged), fault,
-                         ap.state, inj])
+                         ap.state, inj,
+                         *((ap.period_us, ap.ap_us) if args.hil else (-1.0, -1.0)), t_tick, n_skip])
 
             if mav is not None:
                 t_mav = time.perf_counter()
@@ -912,7 +940,7 @@ def report(rows, args, skipped, stale_ticks, hil=None, events=()):
         olaylar = json.dumps([{k: v for k, v in vars(ev).items() if k != "done"} for ev in sc.events],
                              separators=(",", ":"))
         f.write(f"# seed={args.seed} tick_hz={TICK_HZ} mod={mode} ucak={args.ucak} hiz={args.hiz} "
-                f"senaryo={sc.name} olaylar={olaylar} fg_donma_tik={stale_ticks} "
+                f"senaryo={sc.name} olaylar={olaylar} fg_donma_tik={stale_ticks} oncelik={getattr(args, 'oncelik', 'normal')} "
                 f"params=bridge/sensors/params.yaml\n")
         w = csv.writer(f)
         w.writerow(COLS)
