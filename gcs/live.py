@@ -63,8 +63,13 @@ KEYS = ("t", "alt", "est_alt", "tgt_alt", "hdg", "est_hdg", "tgt_hdg", "roll", "
 LIVE_PANELS = ("İrtifa", "Heading", "Yatış (roll)", "Kestirim hatası")
 STALE_S = 1.0
 FREE = "Serbest uçuş"
+TAKEOFF = "Pistten kalkış (KALK emriyle)"
+TAKEOFF_KEY = "__kalkis__"
+# Kartın bildirdiği kalkış fazı (autopilot/control/takeoff.h TO_*).
+TO_PHASE_NAMES = ("", "gaz rampası", "koşu", "dönme", "tırmanış", "seyre geçti", "İPTAL")
 # Uçuş sırasında günlüğe düşen alt süreç satırları (gerisi gürültü).
-IMPORTANT = re.compile(r"!!!|UYARI|HATA|Traceback|Error|kriter gecti|Sonuc:|kayit:|MOTOR|bulunamadi|baslamaz")
+IMPORTANT = re.compile(r"!!!|UYARI|HATA|Traceback|Error|kriter gecti|Sonuc:|kayit:|MOTOR|bulunamadi|baslamaz"
+                       r"|KALK|kalkis fazi")
 
 
 class LiveTab(QtWidgets.QWidget):
@@ -216,6 +221,15 @@ class LiveTab(QtWidgets.QWidget):
         self.go = QtWidgets.QPushButton()
         self.go.clicked.connect(self._go_clicked)
         g.addWidget(self.go, 6, 0, 1, 3)
+        # Pistten kalkış: köprü uçağı pistte hizalayınca açılır; emir köprü → ICD → kart.
+        self.kalk = QtWidgets.QPushButton("KALK")
+        self.kalk.setObjectName("primary")
+        self.kalk.setToolTip("Pistte hizalanmış uçağa kalkış emri: kart gazı açar, pist yönünü tutar, "
+                             "kalkar ve pistin 60 m üstünde seyre geçer.")
+        self.kalk.clicked.connect(lambda: self.send({"cmd": "takeoff"}, "KALK"))
+        self.kalk.setEnabled(False)
+        self.kalk.setVisible(False)
+        g.addWidget(self.kalk, 7, 0, 1, 3)
         g.setColumnStretch(1, 1)
         g.setColumnStretch(2, 1)
         self.launch_inputs = [self.what, self.dur, self.ucak, self.mode_sil, self.mode_hil, self.prep]
@@ -226,6 +240,7 @@ class LiveTab(QtWidgets.QWidget):
     def _fill_what(self):
         self.what.clear()
         self.what.addItem(FREE, None)
+        self.what.addItem(TAKEOFF, TAKEOFF_KEY)
         for p in sorted(glob.glob(os.path.join(SCN_DIR, "*.yaml"))):
             try:
                 sc = scn.load(p)
@@ -235,9 +250,15 @@ class LiveTab(QtWidgets.QWidget):
 
     def _what_changed(self, _i):
         path = self.what.currentData()
-        free = path is None
+        free = path is None or path == TAKEOFF_KEY
         self.dur_lab.setVisible(free)
         self.dur.setVisible(free)
+        self.kalk.setVisible(path == TAKEOFF_KEY)
+        if path == TAKEOFF_KEY:
+            self.what_hint.setText("FlightGear LTAC 03R pistinde açılır. Filtre hizalanınca KALK düğmesi açılır; "
+                                   "kart kalkıp pistin 60 m üstünde seyre geçer.")
+            self.what.setToolTip("")
+            return
         if free:
             self.what_hint.setText("Olayları uçuşta aşağıdan sen verirsin. Kayıt data/sil, data/hil.")
             self.what.setToolTip("")
@@ -274,7 +295,11 @@ class LiveTab(QtWidgets.QWidget):
             return
         ucak, hil, path = self.ucak.currentText(), self.mode_hil.isChecked(), self.what.currentData()
         steps = [rn.prep_step(ucak, hil)] if self.prep.isChecked() else []
-        if path is None:
+        if path == TAKEOFF_KEY:
+            steps = [rn.prep_step(ucak, hil, rn.RUNWAY)] if self.prep.isChecked() else []
+            steps.append(rn.takeoff_step(ucak, hil, self.dur.value()))
+            label = f"pistten kalkış, {ucak}, {'HIL' if hil else 'SIL'}"
+        elif path is None:
             steps.append(rn.free_flight_step(ucak, hil, self.dur.value()))
             label = f"serbest uçuş, {ucak}, {'HIL' if hil else 'SIL'}"
         else:
@@ -489,6 +514,7 @@ class LiveTab(QtWidgets.QWidget):
             self.dirty = self.pfd_dirty = True
         fresh = self._fresh()
         self._enable(fresh)
+        self.kalk.setEnabled(fresh and bool((self.last or {}).get("kalkis_bekliyor")))
         if fresh != was:
             self._go_state()
             self.pfd_dirty = True
@@ -513,6 +539,12 @@ class LiveTab(QtWidgets.QWidget):
                     self.log_line.emit(f"t={d['t']:6.1f} s  arıza başladı: {name}")
                 elif pf & bit and not nf & bit:
                     self.log_line.emit(f"t={d['t']:6.1f} s  arıza bitti: {name}")
+            ph, pph = d.get("to_phase", 0), prev.get("to_phase", 0)
+            if ph != pph and ph:
+                self.log_line.emit(f"t={d['t']:6.1f} s  kalkış: {TO_PHASE_NAMES[ph]} "
+                                   f"(hava hızı {d['ias'][0]:.1f} m/s)")
+            if d.get("kalkis_bekliyor") and not prev.get("kalkis_bekliyor"):
+                self.log_line.emit(f"t={d['t']:6.1f} s  uçak pistte hizalandı: KALK bekleniyor")
             if d["engaged"] and not prev["engaged"]:
                 self.log_line.emit(f"t={d['t']:6.1f} s  otopilot devrede")
             if d["link"] != prev["link"] and d["engaged"]:
@@ -583,6 +615,13 @@ class LiveTab(QtWidgets.QWidget):
             self._banner("KART KOPUK · kumanda test tezgâhında", theme.DANGER)
         elif d["link"] == LINK_ALIGN and d["engaged"]:
             self._banner("KART GERİ GELDİ · filtre havada hizalanıyor", theme.WARN)
+        elif d.get("kalkis_bekliyor"):
+            self._banner("PİSTTE · filtre hizalandı, KALK emri bekleniyor", theme.WARN)
+        elif d.get("to_phase") in (1, 2, 3, 4):
+            self._banner(f"KALKIŞ · {TO_PHASE_NAMES[d['to_phase']]} · kart uçağı pistten kaldırıyor"
+                         + (" (HIL)" if hil else " (SIL)"), theme.OK if hil else theme.ACCENT)
+        elif d.get("to_phase") == 6:
+            self._banner("KALKIŞ İPTAL · yön kaçtı, gaz kesildi", theme.DANGER)
         elif not d["engaged"]:
             self._banner("HİZALAMA · filtre başlıyor, otopilot kapalı", theme.MUTED)
         elif hil:

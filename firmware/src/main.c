@@ -92,7 +92,7 @@ static void apply_command(const icd_command_t *c)
     targets.airspeed = c->airspeed;
     for (int i = 0; i < 4; i++)
         targets.ctl0[i] = c->ctl0[i];
-    targets.engaged = c->engaged ? 1U : 0U;
+    targets.engaged = c->engaged <= AP_MODE_TAKEOFF ? c->engaged : AP_MODE_OFF;
     ap_set_targets(&targets);
 }
 
@@ -130,7 +130,7 @@ static void autopilot_fill(const icd_sensor_t *s, icd_actuator_t *a, icd_telemet
     a->elevator = out.elevator;
     a->rudder = out.rudder;
     a->throttle = out.throttle;
-    a->status = targets.engaged ? ICD_ACTUATOR_STATUS_ENGAGED : 0U;
+    a->status = (uint8_t)((targets.engaged ? ICD_ACTUATOR_STATUS_ENGAGED : 0U) | ((out.to_phase & 7U) << 1));
 
     tm->seq = s->seq;
     tm->roll = out.est.roll;

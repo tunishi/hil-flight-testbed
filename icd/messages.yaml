@@ -27,9 +27,12 @@ flags:
       PITOT: 4
       GPS: 5
   actuator_status:
-    doc: "Aktüatör paketinin status alanı (otopilot modu). Loopback derlemesinde status gelen valid maskesidir."
+    doc: "Aktüatör paketinin status alanı (otopilot modu). ENGAGED: seyir ya da kalkış devrede. Bit 1-3: kalkış fazı (0 yok, 1 rampa, 2 koşu, 3 dönme, 4 tırmanış, 5 seyre devredildi, 6 iptal) = (status >> 1) & 7. Loopback derlemesinde status gelen valid maskesidir."
     bits:
       ENGAGED: 0
+      TO_PHASE_B0: 1
+      TO_PHASE_B1: 2
+      TO_PHASE_B2: 3
 
 messages:
   - name: sensor
@@ -93,7 +96,7 @@ messages:
       - {name: heading,  type: f32, doc: "hedef heading, gerçek kuzeye göre [rad]"}
       - {name: airspeed, type: f32, doc: "hedef gösterge hava hızı [m/s]"}
       - {name: ctl0,     type: "f32[4]", doc: "uçağa şu an uygulanan kumanda (aileron, elevator, rudder, gaz); kart yalnız devreye giriş anında okur, integralleri bununla önyükler (sarsıntısız devralma)"}
-      - {name: engaged,  type: u8,  doc: "1: otopilot devrede, 0: kapalı (yüzeyler nötr, integraller sıfırlanır)"}
+      - {name: engaged,  type: u8,  doc: "0: kapalı (yüzeyler nötr, integraller sıfırlanır), 1: seyir (yukarıdaki hedefler), 2: kalkış (pist başından; pist yönü ve irtifası emir anındaki kestirimden, bitince yukarıdaki hedeflerle seyre geçer)"}
 
   - name: telemetry
     id: 0x04

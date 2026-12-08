@@ -60,14 +60,21 @@ typedef struct {
                                throttle; FlightGear işaretleri). Yalnız devreye giriş
                                anında okunur: integraller bununla önyüklenir
                                (sarsıntısız devralma, cascade_preload). */
-    uint32_t engaged;       /* 0: kontrol kapalı, yüzeyler nötr, integraller sıfır */
+    uint32_t engaged;       /* AP_MODE_*: 0 kapalı (yüzeyler nötr, integraller sıfır),
+                               1 seyir, 2 kalkış (pist başından; bitince seyre geçer,
+                               seyirde yukarıdaki hedefler kullanılır) */
 } ap_targets;
+
+#define AP_MODE_OFF     0u
+#define AP_MODE_CRUISE  1u
+#define AP_MODE_TAKEOFF 2u
 
 typedef struct {
     float aileron, elevator, rudder;   /* -1..1, FlightGear işaretleri */
     float throttle;                    /* 0..1 */
     float roll_cmd, pitch_cmd;         /* dış halkanın ürettiği açı komutları [rad] (kayıt için) */
     ap_estimate est;
+    uint32_t to_phase;                 /* kalkış fazı (control/takeoff.h TO_*); kalkış yoksa 0 */
 } ap_output;
 
 typedef struct {
@@ -110,6 +117,16 @@ typedef struct {
        tutmaya çalışan otopilot aksi hâlde uçağı stall'a sokar (ilk SIL uçuşu). */
     float v_min;            /* [m/s] */
     float vmin_k;           /* hız açığı başına dikey hız indirimi [(m/s)/(m/s)] */
+
+    /* otonom kalkış (control/takeoff.h) */
+    float to_thr;           /* kalkış gazı */
+    float to_vr;            /* dönme hava hızı [m/s] */
+    float to_pitch;         /* dönme/tırmanış pitch komutu [rad] */
+    float to_rud_kp;        /* yön hatası [rad] -> rudder */
+    float to_rud_kd;        /* yaw hızı [rad/s] -> rudder (sönüm) */
+    float to_lift_h;        /* pistin bu kadar üstü: yerden ayrıldı [m] */
+    float to_climb_h;       /* pistin bu kadar üstü: seyre devret [m] */
+    float to_abort_hdg;     /* yerdeyken bu yön hatasında kalkıştan vazgeç [rad] */
 } ap_config;
 
 AP_API void ap_default_config(ap_config *cfg);

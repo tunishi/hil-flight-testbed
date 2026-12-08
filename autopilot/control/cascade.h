@@ -48,5 +48,10 @@ void cascade_preload(cascade_state *s, const ap_config *cfg, const float ctl0[4]
                      const ap_estimate *est);
 void cascade_step(cascade_state *s, const ap_config *cfg, const ap_targets *tg,
                   const ap_estimate *est, const float rates[3], float dt, ap_output *out);
+/* Yalnız orta + iç halka: s->roll_cmd, s->pitch_cmd ve s->throttle'ı uygular.
+ * cascade_step dış halkadan sonra bunu çağırır; kalkış gibi dış halkayı
+ * kendisi kuran modlar doğrudan çağırır. */
+void cascade_attitude(cascade_state *s, const ap_config *cfg, const ap_estimate *est,
+                      const float rates[3], float dt, ap_output *out);
 
 #endif

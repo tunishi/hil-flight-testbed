@@ -136,6 +136,7 @@ def main():
     ap.add_argument("--ucak", default="rascal110", help="FlightGear kapaliysa bu ucakla acilir")
     ap.add_argument("--gcs", action="store_true", help="canli grafik yerine yer istasyonu (gcs/app.py)")
     ap.add_argument("--kart-sart", action="store_true", help="kart yoksa hicbir sey acmadan cik (kod 1)")
+    ap.add_argument("--pist", help="FlightGear bu pistin basinda yerde acik olmali (kalkis); verilmezse havada")
     args = ap.parse_args()
     if args.dizme:
         arrange(args.gcs)
@@ -147,6 +148,13 @@ def main():
     if not ports and args.kart_sart:
         sys.exit(1)
 
+    if running("fgfs.exe") and fg_on_ground() is not None and fg_on_ground() != bool(args.pist):
+        # Açık FG yanlış yerde açılmış (havada açılmışken kalkış istendi ya da tersi);
+        # reset açılış yerine döndürür, yerini değiştirmez: kapatıp doğru yerde aç.
+        print(f"  FlightGear {'havada' if args.pist else 'pistte'} acik, "
+              f"{'pistte' if args.pist else 'havada'} yeniden aciliyor")
+        subprocess.run(["taskkill", "/IM", "fgfs.exe", "/F"], capture_output=True)
+        time.sleep(5)
     if running("fgfs.exe"):
         print("  FlightGear zaten acik (motor autostart ucus betiginde)")
     else:
@@ -155,7 +163,8 @@ def main():
         si = subprocess.STARTUPINFO()
         si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         si.wShowWindow = 7       # SW_SHOWMINNOACTIVE
-        subprocess.Popen([sys.executable, FG_START, "--ucak", args.ucak], cwd=ROOT, startupinfo=si,
+        fg_args = [sys.executable, FG_START, "--ucak", args.ucak] + (["--pist", args.pist] if args.pist else [])
+        subprocess.Popen(fg_args, cwd=ROOT, startupinfo=si,
                          creationflags=subprocess.CREATE_NEW_CONSOLE, stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if running("QGroundControl.exe"):
@@ -199,6 +208,20 @@ def main():
         print("  !!!!! FlightGear 240 s icinde hazir olmadi")
         sys.exit(1)
     print("  hazirlik bitti, ucus basliyor")
+
+
+def fg_on_ground():
+    """Açık FG pistte mi açılmış (/sim/presets/onground)? Telnet cevap vermezse None."""
+    try:
+        with socket.create_connection(("127.0.0.1", FG_TELNET), timeout=2) as s:
+            s.sendall(b"get /sim/presets/onground\r\n")
+            buf = b""
+            t0 = time.time()
+            while b"\n" not in buf and time.time() - t0 < 2:
+                buf += s.recv(256)
+        return b"true" in buf.lower()
+    except OSError:
+        return None
 
 
 def scenery_loaded():

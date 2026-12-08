@@ -105,7 +105,7 @@ def main():
             # (devreye girişte integral önyüklemesi; sil_fly ile aynı sıra).
             cmd = icd.Command(alt=prev_tgt[0], heading=prev_tgt[1], airspeed=prev_tgt[2],
                               ctl0=prev_ctl, engaged=prev_tgt[3])
-            dll.set_targets(cmd.alt, cmd.heading, cmd.airspeed, engaged=bool(cmd.engaged), ctl0=cmd.ctl0)
+            dll.set_targets(cmd.alt, cmd.heading, cmd.airspeed, engaged=int(cmd.engaged), ctl0=cmd.ctl0)
             m = sensor_from_row(r, k)
 
             act, _ = link.exchange_frame(icd.encode(cmd) + icd.encode(m), k, TIMEOUT_S)

@@ -7,6 +7,7 @@
 #include "autopilot.h"
 
 #include "control/cascade.h"
+#include "control/takeoff.h"
 #include "estimator/cf.h"
 
 #define DEG 0.0174532925f
@@ -14,6 +15,7 @@
 static ap_config g_cfg;
 static cf_state g_cf;
 static cascade_state g_ctl;
+static takeoff_state g_to;
 static ap_targets g_tg;
 static uint32_t g_was_engaged;
 
@@ -67,6 +69,18 @@ void ap_default_config(ap_config *cfg)
     cfg->thr_trim = 0.65f;
     cfg->v_min = 30.0f;     /* c172p temiz stall ~25 m/s (48 kt) */
     cfg->vmin_k = 1.0f;
+
+    /* Kalkış: Rascal tezgâh ölçümünden (tam gazda ~13 m/s'de, üç nokta
+     * duruşunda ~10° pitch'te kendiliğinden ayrılıyor). Uçağa göre
+     * aircraft/<ad>.yaml'da ezilir. */
+    cfg->to_thr = 1.0f;
+    cfg->to_vr = 13.0f;
+    cfg->to_pitch = 10.0f * DEG;
+    cfg->to_rud_kp = 2.0f;
+    cfg->to_rud_kd = 0.3f;
+    cfg->to_lift_h = 2.0f;
+    cfg->to_climb_h = 30.0f;
+    cfg->to_abort_hdg = 30.0f * DEG;
 }
 
 void ap_init(const ap_config *cfg)
@@ -74,6 +88,7 @@ void ap_init(const ap_config *cfg)
     g_cfg = *cfg;
     cf_init(&g_cf);
     cascade_init(&g_ctl, &g_cfg);
+    takeoff_init(&g_to);
     g_tg.alt = g_tg.heading = g_tg.airspeed = 0.0f;
     for (int i = 0; i < 4; i++)
         g_tg.ctl0[i] = 0.0f;
@@ -91,13 +106,47 @@ void ap_step(const ap_sensors *in, float dt, ap_output *out)
     cf_step(&g_cf, &g_cfg, in, dt);
     cf_estimate(&g_cf, &out->est);
 
-    if (!g_tg.engaged) {
+    if (g_tg.engaged == AP_MODE_OFF) {
         out->aileron = out->elevator = out->rudder = 0.0f;
         out->throttle = 0.0f;
         out->roll_cmd = out->pitch_cmd = 0.0f;
+        out->to_phase = TO_OFF;
         g_was_engaged = 0;
+        takeoff_init(&g_to);
         return;
     }
+    /* İç halka filtrenin bulduğu bias'tan arındırılmış jiroskopla çalışır. */
+    float rates[3];
+    for (int i = 0; i < 3; i++)
+        rates[i] = (in->valid & 1u) ? in->gyro[i] - out->est.gyro_bias[i] : 0.0f;
+
+    if (g_tg.engaged == AP_MODE_TAKEOFF && g_to.phase != TO_DONE) {
+        if (g_to.phase == TO_OFF) {
+            cascade_init(&g_ctl, &g_cfg);
+            takeoff_start(&g_to, &out->est);
+        }
+        takeoff_step(&g_to, &g_ctl, &g_cfg, &out->est, rates, dt, out);
+        if (g_to.phase == TO_DONE) {
+            /* Seyre devir: integraller kalkışın son kumandasıyla önyüklenir. */
+            float ctl[4] = {out->aileron, out->elevator, out->rudder, out->throttle};
+            cascade_init(&g_ctl, &g_cfg);
+            cascade_preload(&g_ctl, &g_cfg, ctl, &out->est);
+            /* Tırmanıştan seyre: pitch komutu o anki pitch'ten başlasın.
+             * Devirde uçak dikey hız sınırının (vz_max) üstünde tırmanıyor;
+             * dikey hız PI'ının P terimi pitch komutunu tek tikte ~3° düşürür,
+             * elevator ~0,2 sıçrar. Fark integrale yüklenir, integral onu
+             * ~1°/s ile kapatır. (Kart kaybından devralmada bu yapılmaz,
+             * orada P'nin hemen çalışması kurtarmayı hızlandırır; tırmanış ise
+             * kontrollü bir hâl.) Hesap cascade_step'in dış halkasıyla aynı. */
+            float vz_cmd = g_cfg.alt_kp * (g_tg.alt - out->est.alt);
+            vz_cmd = vz_cmd > g_cfg.vz_max ? g_cfg.vz_max : (vz_cmd < -g_cfg.vz_max ? -g_cfg.vz_max : vz_cmd);
+            g_ctl.vz.integ = out->est.pitch - g_cfg.vz_kp * (vz_cmd - out->est.vz);
+            g_was_engaged = 1;
+        }
+        out->to_phase = g_to.phase;
+        return;
+    }
+
     if (!g_was_engaged) {
         /* Devreye girişte önceki devreye almadan kalma birikim atılır, integraller
          * uçağın o anki kumandasıyla önyüklenir (sarsıntısız devralma). */
@@ -105,11 +154,8 @@ void ap_step(const ap_sensors *in, float dt, ap_output *out)
         cascade_preload(&g_ctl, &g_cfg, g_tg.ctl0, &out->est);
         g_was_engaged = 1;
     }
-    /* İç halka filtrenin bulduğu bias'tan arındırılmış jiroskopla çalışır. */
-    float rates[3];
-    for (int i = 0; i < 3; i++)
-        rates[i] = (in->valid & 1u) ? in->gyro[i] - out->est.gyro_bias[i] : 0.0f;
     cascade_step(&g_ctl, &g_cfg, &g_tg, &out->est, rates, dt, out);
+    out->to_phase = g_to.phase;
 }
 
 uint32_t ap_sizeof_sensors(void) { return sizeof(ap_sensors); }

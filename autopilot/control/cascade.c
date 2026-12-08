@@ -110,7 +110,6 @@ void cascade_preload(cascade_state *s, const ap_config *c, const float ctl0[4],
 void cascade_step(cascade_state *s, const ap_config *c, const ap_targets *tg,
                   const ap_estimate *est, const float rates[3], float dt, ap_output *out)
 {
-    float V = est->airspeed > 10.0f ? est->airspeed : 10.0f;
 
     /* --- dış halka, 10 Hz --- */
     if (s->tick % 10u == 0u) {
@@ -126,6 +125,13 @@ void cascade_step(cascade_state *s, const ap_config *c, const ap_targets *tg,
         s->pitch_cmd = pid_step(&s->vz, vz_cmd, est->vz, dt10, 0.0f);
         s->throttle = pid_step(&s->spd, tg->airspeed, est->airspeed, dt10, c->thr_trim);
     }
+    cascade_attitude(s, c, est, rates, dt, out);
+}
+
+void cascade_attitude(cascade_state *s, const ap_config *c, const ap_estimate *est,
+                      const float rates[3], float dt, ap_output *out)
+{
+    float V = est->airspeed > 10.0f ? est->airspeed : 10.0f;
 
     /* --- orta halka, 50 Hz --- */
     if (s->tick % 2u == 0u) {

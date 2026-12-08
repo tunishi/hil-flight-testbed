@@ -62,7 +62,7 @@ sys.path.insert(0, REPO)
 
 import aircraft  # noqa: E402
 import icd  # noqa: E402
-from autopilot.sil import Autopilot, sensors_from_icd  # noqa: E402
+from autopilot.sil import MODE_TAKEOFF, TO_PHASES, Autopilot, sensors_from_icd  # noqa: E402
 from bridge import scenario as scn  # noqa: E402
 from bridge.fg_link import FgLink  # noqa: E402
 from bridge.sensors import TICK_HZ, SensorSuite  # noqa: E402
@@ -98,7 +98,10 @@ COLS = CHAIN_COLS + [
     # ve yalnız otopilot adımı [µs] (SIL'de ve cevapsız tikte -1); köprünün tiki
     # gerçekten başlattığı an [s, t0'dan] (çizelgedeki yeri (tick+1)/100 s) ve bu
     # satırdan hemen önce atlanan tik sayısı (köprü kendi deadline'ını kaçırdı).
-    "card_period_us", "card_ap_us", "t_tick", "n_skip"]
+    "card_period_us", "card_ap_us", "t_tick", "n_skip",
+    # Kalkış fazı (autopilot.sil TO_PHASES; kalkış yoksa 0). "engaged" sütunu
+    # mod: 0 kapalı, 1 seyir, 2 kalkış.
+    "to_phase"]
 
 # Arıza enjeksiyonu. MPU6050'nin açılış bias'ı ±20 °/s'ye kadar çıkabiliyor
 # (veri sayfası); 2 °/s'lik ani kayma (ör. sıcaklık) gerçekçi. Kayıtlı uçuşta
@@ -166,14 +169,15 @@ RESET_CMD = b"run reset" + bytes([13, 10])
 CONSOLE_TITLE = "HIL UCUS"
 
 
-def fg_reset(view):
+def fg_reset(view, on_ground=False):
     """FlightGear'ı yeniden açmadan başlangıç noktasına döndürür (fgcommand reset).
 
     Havada açılan uçak motorsuz süzülür ve birkaç dakikada yere iner
     (2026-11-04 provası: 5 dk bekleyince tekerlekler yerdeydi, uçuş hiç
     olmadı). Reset telnet bağlantısını koparır; hazır olana kadar yeniden
     bağlanılır. view: uçuşta görünüm numarası (2 = takip kamerası), geçiş donma
-    yaptığı için kayıttan önce."""
+    yaptığı için kayıttan önce. on_ground: uçak pistte açılıyor (kalkış), yerden
+    yükseklik beklenmez."""
     sys.path.insert(0, os.path.join(REPO, "flightgear"))
     import engine_start
     print("FlightGear sifirlaniyor...")
@@ -195,7 +199,7 @@ def fg_reset(view):
             s = engine_start.connect()
             engine_start.read_all(s, wait=0.5)
             alt = engine_start.value_of(engine_start.cmd(s, "get /position/altitude-agl-ft")) or 0.0
-            ready = "true" in engine_start.cmd(s, "get /sim/fdm-initialized") and alt > 500
+            ready = "true" in engine_start.cmd(s, "get /sim/fdm-initialized") and (on_ground or alt > 500)
             if ready and good == 1 and view is not None:
                 engine_start.cmd(s, f"set /sim/current-view/view-number {view}")
             s.close()
@@ -342,6 +346,7 @@ class CardLoss:
         self.events = []   # kesinti başına sözlük: t_cut, t_back, t_engage, t_rec
         self.card_engaged = False
         self.cmd_dirty = True
+        self.to_phase = 0   # kartın bildirdiği kalkış fazı
 
     def _went_down(self, t):
         self.state = LINK_DOWN
@@ -395,7 +400,8 @@ class SilCard(CardLoss):
         self._maybe_engage(t, self.state != LINK_DOWN)
 
     def set_targets(self, alt, heading, airspeed, engaged, ctl0=(0.0, 0.0, 0.0, 0.0)):
-        self.engaged_sent = bool(engaged and self.state == LINK_OK)
+        # engaged: mod (0 kapalı, 1 seyir, 2 kalkış); bool da olur.
+        self.engaged_sent = int(engaged) if engaged and self.state == LINK_OK else 0
         self.ap.set_targets(alt, heading, airspeed, engaged=self.engaged_sent, ctl0=ctl0)
 
     def step(self, s, dt, t):
@@ -403,7 +409,8 @@ class SilCard(CardLoss):
             return None
         out = self.ap.step(s, dt)
         self.last_ok_t = t
-        self.card_engaged = self.engaged_sent
+        self.card_engaged = bool(self.engaged_sent)
+        self.to_phase = out.to_phase
         return out
 
 
@@ -443,8 +450,8 @@ class HilAutopilot(CardLoss):
 
     def set_targets(self, alt, heading, airspeed, engaged, ctl0=(0.0, 0.0, 0.0, 0.0)):
         # Yeniden hizalanırken kart kapalı tutulur: sıfırdan açılmış filtreyle uçmasın.
-        engaged = engaged and self.state == LINK_OK
-        new = icd.Command(alt=alt, heading=heading, airspeed=airspeed, engaged=int(engaged))
+        engaged = int(engaged) if engaged and self.state == LINK_OK else 0
+        new = icd.Command(alt=alt, heading=heading, airspeed=airspeed, engaged=engaged)
         # ctl0 her tik değişir ama kart onu yalnız devreye giriş anında okur:
         # yalnız hedef/devreye alma değişince çerçeve "kirli" sayılır; giden her
         # çerçeve o anki kumandayı taşır (devreye alan çerçeve dahil).
@@ -486,6 +493,7 @@ class HilAutopilot(CardLoss):
         self.ap_us = act.ap_cyc / MCU_HZ * 1e6
         self.rx_err = act.rx_errors
         self.card_engaged = bool(act.status & icd.ActuatorStatus.ENGAGED)
+        self.to_phase = (act.status >> 1) & 7
         self.last_ok_t = t
         self.rtts.append(self.rtt_ms)
         self.comps.append(self.comp_us)
@@ -566,12 +574,29 @@ def main():
                      help="kopru sureci normal oncelikte kossun (varsayilan HIGH; zamanlama karsilastirmasi icin)")
     ap_.add_argument("--mavlink-yok", action="store_true",
                      help="QGroundControl'e MAVLink yayinlama (varsayilan: UDP 14550'ye yayinlar)")
+    ap_.add_argument("--kalkis", action="store_true",
+                     help="pistten otonom kalkis: FG pistte acik olmali (start_fg.py --pist 03R); FG sifirlanir, "
+                          "motor calistirilmaz, hizalamadan sonra kart kalkis moduna alinir, bitince seyre gecer")
+    ap_.add_argument("--kalkis-emir", action="store_true",
+                     help="--kalkis ile: hizalamadan sonra pistte bekle, kalkis yer istasyonunun KALK emriyle "
+                          "(UDP 5602, {\"cmd\": \"takeoff\"})")
+    ap_.add_argument("--kalkis-yukseklik", type=float, default=60.0,
+                     help="kalkistan sonra seyir irtifasi: pistin bu kadar ustu [m]")
     ap_.add_argument("--gimbal", action="store_true",
                      help="canli telemetriyi UDP 5601'e de yolla (bridge/tools/gimbal_taklit.py gercek "
                           "tutumu gimbale verir; kart IMU firmware'inde olmali, yani yalniz SIL)")
     args = ap_.parse_args()
     if args.gimbal and args.hil:
         sys.exit("--gimbal yalniz SIL'de: kart ya otopilotu ya gimbali kosturur (ikisi birden bahar isi).")
+    if args.kalkis:
+        # Pistte telnet'ten gaz vermek (motor denemesi) pervane darbesiyle uçağı
+        # fırlatır; tezgâhın düzleyicisi yerde anlamsız. Varsayılan adımlar kapalı.
+        args.motor_yok = True
+        args.hazirlikta_duzle = False
+        args.fg_reset = True
+        args.takeoff_req = not args.kalkis_emir
+        if not args.senaryo:
+            args.irtifa_adim = args.heading_adim = -1.0
     global AC
     AC = aircraft.load(args.ucak)
     if args.hiz is None:
@@ -602,7 +627,7 @@ def main():
     check_fg_aircraft()
     fg = FgLink()
     if args.fg_reset:
-        fg_reset(args.gorunum)
+        fg_reset(args.gorunum, on_ground=args.kalkis)
     level = None
     if args.hazirlikta_duzle:
         level = PreLevel(fg)
@@ -650,6 +675,10 @@ def main():
         if level is not None:
             level.stop()
         st = wait_fg(fg)
+        if args.kalkis:
+            gs = math.hypot(st["v_north_fps"], st["v_east_fps"]) * 0.3048
+            if gs > 0.5 or st["altitude_ft"] < 0:
+                raise SystemExit(f"HATA: ucak pistte durmuyor (yer hizi {gs:.1f} m/s). FG'yi --pist ile ac.")
         print(f"Ucus basliyor. seed={args.seed}. Ilk {align_s:.0f} s filtre hizalaniyor, otopilot kapali. "
               f"Bitirmek icin bu pencerede q. Ariza: b = gyro bias, g = GPS kaybi.")
         if args.konsol_kucult:
@@ -661,6 +690,10 @@ def main():
         tick = 0
         ctl = (0.0, 0.0, 0.0, 0.0)
         last_new = time.perf_counter()
+        last_phase = 0
+        waiting_said = False
+        # Pistin gerçek irtifası (ekrana yükseklik yazmak için; kart bunu bilmez).
+        alt_rwy = truth_from_fg(st).alt_m if args.kalkis else None
         while args.sure <= 0 or tick * PERIOD_S < args.sure:
             now = time.perf_counter()
             n_skip = 0
@@ -768,16 +801,32 @@ def main():
             # kayıp — bu tik atlanır).
             if e is None:
                 pass
+            elif not engaged and t >= align_s and args.kalkis and not args.takeoff_req:
+                if not waiting_said:
+                    waiting_said = True
+                    print(f"  t={t:6.1f} s  filtre hizalandi, ucak pistte: KALK emri bekleniyor (yer istasyonu)")
+            elif not engaged and t >= align_s and args.kalkis:
+                # Kalkış: kart pist yönünü ve irtifasını bu anki kestiriminden
+                # yakalar; buradaki hedefler kalkıştan sonraki seyir içindir.
+                tgt = [e.alt + args.kalkis_yukseklik, e.yaw, args.hiz]
+                engaged = MODE_TAKEOFF
+                print(f"  t={t:6.1f} s  KALKIS emri: pist yonu {math.degrees(e.yaw):.0f}° (kestirim), "
+                      f"sonra seyir: pistin {args.kalkis_yukseklik:.0f} m ustu, {args.hiz:.0f} m/s")
             elif not engaged and t >= align_s:
                 tgt = [e.alt, e.yaw, args.hiz]
                 engaged = True
                 print(f"  t={t:6.1f} s  otopilot devrede: irtifa {e.alt:.0f} m, heading {math.degrees(e.yaw):.0f}°, "
                       f"hiz {args.hiz:.0f} m/s")
+            if ap.to_phase != last_phase:
+                print(f"  t={t:6.1f} s  kalkis fazi: {TO_PHASES[ap.to_phase]}  (hava hizi {tr.airspeed:.1f} m/s, "
+                      f"pistten {tr.alt_m - alt_rwy:.1f} m)" if alt_rwy is not None else "")
+                last_phase = ap.to_phase
             if e is not None and engaged:
                 sc.apply_targets(t, tgt)
             # Motor koruması: devredeyken gaz tamda ve hız düşükse motor güç
             # vermiyor (LTAC karışım tuzağı); prova geçersiz olur. 5 s'de bir uyarır.
-            if engaged and ctl[3] > 0.95 and tr.airspeed < AC.flight["low_speed_warn"] and t >= warn_t:
+            taking_off = ap.to_phase not in (0, 5)
+            if engaged and not taking_off and ctl[3] > 0.95 and tr.airspeed < AC.flight["low_speed_warn"] and t >= warn_t:
                 warn_t = t + 5.0
                 print(f"\n  !!!!! t={t:6.1f} s  MOTOR GUC VERMIYOR: gaz {ctl[3]:.2f}, hiz {tr.airspeed:.1f} m/s "
                       f"— provayi durdur (q), FG'yi yeniden ac !!!!!\n")
@@ -809,7 +858,8 @@ def main():
                          m.imu_t_us, m.mag_t_us, m.baro_t_us, m.pitot_t_us, m.gps_t_us, m.valid,
                          *est[:9], *ctl, *est[9:], *tgt, int(engaged), fault,
                          ap.state, inj,
-                         *((ap.period_us, ap.ap_us) if args.hil else (-1.0, -1.0)), t_tick, n_skip])
+                         *((ap.period_us, ap.ap_us) if args.hil else (-1.0, -1.0)), t_tick, n_skip,
+                         ap.to_phase])
 
             if mav is not None:
                 t_mav = time.perf_counter()
@@ -836,6 +886,9 @@ def main():
                     "fg_frozen": stale_ticks, "kablo": reminders[0] if reminders else None,
                     # gcs/: senaryo adı, süre, arıza maskesi, uçak
                     "sc": sc.name, "sure": args.sure, "fault": fault, "ucak": AC.name,
+                    "to_phase": ap.to_phase,
+                    # Pistte hizalanmış, KALK emri bekliyor (yer istasyonu düğmeyi açar).
+                    "kalkis_bekliyor": bool(args.kalkis and not engaged and t >= align_s),
                 }).encode()
                 telem.sendto(payload, TELEM_ADDR)
                 if args.gimbal:
@@ -906,7 +959,7 @@ def gcs_commands(sock, sc, t, args):
 
     {"cmd": "altitude_step" | "heading_step" | "airspeed_step", "value": x}
     {"cmd": "gyro_bias", "value": °/s, "axis": "roll"}   {"cmd": "gps_loss", "duration": s}
-    {"cmd": "stop"}
+    {"cmd": "stop"}   {"cmd": "takeoff"} (--kalkis --kalkis-emir: pistte bekleyen uçağı kaldırır)
     """
     while True:
         try:
@@ -918,6 +971,13 @@ def gcs_commands(sock, sc, t, args):
             k = d["cmd"]
             if k == "stop":
                 return True
+            if k == "takeoff":
+                if getattr(args, "kalkis", False) and not args.takeoff_req:
+                    args.takeoff_req = True
+                    print(f"  t={t:6.1f} s  yer istasyonu emri: KALK")
+                else:
+                    print(f"  t={t:6.1f} s  yer istasyonu: KALK emri yok sayildi (pistte bekleyen ucak yok)")
+                continue
             if k in scn.TARGET_EVENTS:
                 ev = scn.Event(t, k, float(d["value"]))
             elif k == "gyro_bias":

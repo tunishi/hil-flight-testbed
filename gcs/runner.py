@@ -28,11 +28,25 @@ SIL_FLY = os.path.join(ROOT, "bridge", "tools", "sil_fly.py")
 KOSUCU = os.path.join(ROOT, "tests", "kosucu.py")
 
 
-def prep_step(ucak, hil):
+RUNWAY = "03R"
+
+
+def prep_step(ucak, hil, pist=None):
+    """pist: FlightGear o pistin başında, yerde açılmalı (kalkış); None: havada."""
     args = [PREP, "--ucak", ucak, "--gcs"]
     if hil:
         args.append("--kart-sart")
+    if pist:
+        args += ["--pist", pist]
     return ("hazırlık", args)
+
+
+def takeoff_step(ucak, hil, sure):
+    """Pistten kalkış: köprü uçağı pistte hizalar, yer istasyonunun KALK emrini bekler."""
+    args = [SIL_FLY, "--ucak", ucak, "--sure", f"{sure:g}", "--kalkis", "--kalkis-emir", "--gorunum", "2"]
+    if hil:
+        args.append("--hil")
+    return ("uçuş", args)
 
 
 def free_flight_step(ucak, hil, sure):

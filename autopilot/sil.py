@@ -70,7 +70,7 @@ class Output(ctypes.Structure):
     _fields_ = [("aileron", ctypes.c_float), ("elevator", ctypes.c_float),
                 ("rudder", ctypes.c_float), ("throttle", ctypes.c_float),
                 ("roll_cmd", ctypes.c_float), ("pitch_cmd", ctypes.c_float),
-                ("est", Estimate)]
+                ("est", Estimate), ("to_phase", ctypes.c_uint32)]
 
 
 class Targets(ctypes.Structure):
@@ -86,7 +86,13 @@ CONFIG_FIELDS = [
     "roll_kp", "pitch_kp", "p_max", "q_max",
     "hdg_kp", "roll_max", "alt_kp", "vz_max", "vz_kp", "vz_ki", "pitch_min", "pitch_max",
     "spd_kp", "spd_ki", "thr_trim", "v_min", "vmin_k",
+    "to_thr", "to_vr", "to_pitch", "to_rud_kp", "to_rud_kd", "to_lift_h", "to_climb_h", "to_abort_hdg",
 ]
+
+# ap_targets.engaged (autopilot.h AP_MODE_*)
+MODE_OFF, MODE_CRUISE, MODE_TAKEOFF = 0, 1, 2
+# Kalkış fazları (control/takeoff.h TO_*)
+TO_PHASES = ["KAPALI", "RAMPA", "KOSU", "DONME", "TIRMANIS", "SEYIR", "IPTAL"]
 
 
 class Config(ctypes.Structure):
@@ -122,10 +128,11 @@ class Autopilot:
 
     def set_targets(self, alt, heading, airspeed, engaged=True, ctl0=(0.0, 0.0, 0.0, 0.0)):
         """alt: basınç irtifası [m], heading [rad], airspeed [m/s].
+        engaged: False/True ya da MODE_* (2 = kalkış).
         ctl0: uçağa şu an uygulanan kumanda (aileron, elevator, rudder, gaz);
         devreye giriş anında integraller bununla önyüklenir."""
         self.targets = Targets(alt=alt, heading=heading, airspeed=airspeed,
-                               ctl0=(ctypes.c_float * 4)(*ctl0), engaged=1 if engaged else 0)
+                               ctl0=(ctypes.c_float * 4)(*ctl0), engaged=int(engaged))
         _lib.ap_set_targets(ctypes.byref(self.targets))
 
     def step(self, s: Sensors, dt: float) -> Output:
