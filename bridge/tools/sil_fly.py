@@ -101,7 +101,10 @@ COLS = CHAIN_COLS + [
     "card_period_us", "card_ap_us", "t_tick", "n_skip",
     # Kalkış fazı (autopilot.sil TO_PHASES; kalkış yoksa 0). "engaged" sütunu
     # mod: 0 kapalı, 1 seyir, 2 kalkış.
-    "to_phase"]
+    "to_phase",
+    # Sistem tanılama (excitation olayı): FG'ye giden kumandaya trimin üstüne
+    # eklenen bilinen sinyal; olay yoksa 0.
+    "exc_ail", "exc_ele", "exc_rud", "exc_thr"]
 
 # Arıza enjeksiyonu. MPU6050'nin açılış bias'ı ±20 °/s'ye kadar çıkabiliyor
 # (veri sayfası); 2 °/s'lik ani kayma (ör. sıcaklık) gerçekçi. Kayıtlı uçuşta
@@ -669,6 +672,8 @@ def main():
     pkt_rng = np.random.default_rng([args.seed, PKT_STREAM])
     cmd_hist = collections.deque(maxlen=MAX_DELAY_TICKS + 1)   # packet_delay: kartın son kumandaları
     stuck_val = {}          # actuator_stuck: yüzey -> kilitlendiği değer
+    exc_hold = {}           # excitation: yüzey -> açık döngüde tutulan trim
+    exc_add = [0.0] * 4     # excitation: bu tik trime eklenen (kayıt: exc_*)
     warn_t = 0.0
     reminders = sorted(float(x) for x in args.hatirlat.split(",") if x.strip())
     try:
@@ -788,6 +793,25 @@ def main():
                 for i in flt.stuck:
                     c[i] = stuck_val.setdefault(i, ctl[i])
                 ctl = tuple(c)
+            # excitation (sistem tanılama): yüzey başladığı andaki değerde açık
+            # döngüde tutulur, üstüne bilinen sinyal eklenir. Kayıttaki ail/ele/...
+            # FG'ye giden toplamdır; exc_* eklenen kısım.
+            exc_now = sc.excitation(t) if engaged else {}
+            for i in list(exc_hold):
+                if i not in exc_now:
+                    del exc_hold[i]
+                    print(f"  t={t:6.1f} s  tanilama sinyali bitti: {list(scn.SURFACES)[i]}, otopilot geri aldi")
+            exc_add = [0.0] * 4
+            if exc_now:
+                c = list(ctl)
+                for i, u in exc_now.items():
+                    if i not in exc_hold:
+                        exc_hold[i] = ctl[i]
+                        print(f"  t={t:6.1f} s  tanilama sinyali: {list(scn.SURFACES)[i]} trimde {ctl[i]:+.3f}, acik dongu")
+                    lo = 0.0 if i == scn.SURFACES["throttle"] else -1.0
+                    c[i] = min(max(exc_hold[i] + u, lo), 1.0)
+                    exc_add[i] = c[i] - exc_hold[i]
+                ctl = tuple(c)
             if engaged:
                 fg.send_controls(*ctl)
             elif level is not None:
@@ -859,7 +883,7 @@ def main():
                          *est[:9], *ctl, *est[9:], *tgt, int(engaged), fault,
                          ap.state, inj,
                          *((ap.period_us, ap.ap_us) if args.hil else (-1.0, -1.0)), t_tick, n_skip,
-                         ap.to_phase])
+                         ap.to_phase, *exc_add])
 
             if mav is not None:
                 t_mav = time.perf_counter()

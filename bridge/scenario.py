@@ -25,7 +25,19 @@ Dosya biçimi:
       - {t: 60, type: packet_loss, value: 5, duration: 30}   # tiklerin %5'i karta gitmez
       - {t: 60, type: packet_delay, value: 50, duration: 30} # kumanda FG'ye 50 ms geç
       - {t: 60, type: crc_error, value: 5, duration: 30}     # çerçevelerin %5'i bozuk (HIL)
+      - {t: 60, type: excitation, axis: elevator, value: 0.05, shape: "3211", pulse: 0.5, duration: 10}
+      - {t: 80, type: excitation, axis: aileron, value: 0.03, shape: chirp, f0: 0.1, f1: 3, duration: 30}
     criteria: [...]          # tests/kriterler.py
+
+excitation (sistem tanılama girdisi, arıza değil): olay süresince o yüzey açık
+döngüdedir, başladığı andaki değerde (trim) tutulur ve üstüne bilinen sinyal
+eklenir; öteki yüzeyler otopilotta kalır. Uçuş denemelerindeki "pilot trimde
+tutar, 3211 girer" yönteminin karşılığı. Biçimler (A = value, p = pulse):
+  doublet  +A p, -A p
+  3211     +A 3p, -A 2p, +A p, -A p
+  chirp    A·sin, frekans f0 -> f1 Hz üstel taranır (duration boyunca)
+doublet/3211'de duration sinyalden uzunsa kalan süre serbest tepkidir (yüzey
+trimde); verilmezse sinyal + 5 s. Eklenen sinyal kayıtta exc_* sütunlarındadır.
 
 Olay zamanı kayıt başından saniyedir. Hedef olayları otopilot devredeyken
 uygulanır (devreye giriş align_time + 1 s'de); arızalar zamanında başlar.
@@ -49,6 +61,10 @@ import yaml
 TARGET_EVENTS = ("altitude_step", "heading_step", "airspeed_step")
 FAULT_EVENTS = ("gyro_bias", "gps_loss", "imu_freeze", "gyro_saturation", "actuator_stuck",
                 "packet_loss", "packet_delay", "crc_error")
+TEST_EVENTS = ("excitation",)
+EXC_SHAPES = ("doublet", "3211", "chirp")
+EXC_PULSES = {"doublet": (1, -1), "3211": (1, 1, 1, -1, -1, 1, -1)}   # p genişliğinde dilimler
+EXC_TAIL_S = 5.0
 AXES = {"roll": 0, "pitch": 1, "yaw": 2}
 SURFACES = {"aileron": 0, "elevator": 1, "rudder": 2, "throttle": 3}
 
@@ -94,11 +110,34 @@ class Event:
     value: float = 0.0
     axis: str = "roll"
     duration: float = 0.0
+    shape: str = "3211"     # excitation
+    pulse: float = 0.5      # excitation doublet/3211 dilim genişliği [s]
+    f0: float = 0.1         # excitation chirp başlangıç frekansı [Hz]
+    f1: float = 3.0         # excitation chirp bitiş frekansı [Hz]
     done: bool = False
 
     def __post_init__(self):
-        if self.type not in TARGET_EVENTS + FAULT_EVENTS:
+        if self.type not in TARGET_EVENTS + FAULT_EVENTS + TEST_EVENTS:
             raise ValueError(f"bilinmeyen olay turu: {self.type}")
+        if self.type == "excitation":
+            self.shape = str(self.shape)
+            if self.axis not in SURFACES:
+                raise ValueError(f"excitation yuzeyi {'/'.join(SURFACES)} olmali (axis): {self.axis}")
+            if self.shape not in EXC_SHAPES:
+                raise ValueError(f"excitation shape {'/'.join(EXC_SHAPES)} olmali: {self.shape}")
+            if self.value <= 0:
+                raise ValueError("excitation: value (genlik) > 0 olmali")
+            if self.shape == "chirp":
+                if self.duration <= 0 or not 0 < self.f0 < self.f1:
+                    raise ValueError("excitation chirp: duration > 0 ve 0 < f0 < f1 olmali")
+            else:
+                if self.pulse <= 0:
+                    raise ValueError("excitation: pulse > 0 olmali")
+                train = len(EXC_PULSES[self.shape]) * self.pulse
+                if self.duration <= 0:
+                    self.duration = train + EXC_TAIL_S
+                elif self.duration < train:
+                    raise ValueError(f"excitation: duration sinyalden ({train:g} s) kisa olamaz")
         if self.type == "gyro_bias" and self.axis not in AXES:
             raise ValueError(f"gyro_bias ekseni roll/pitch/yaw olmali: {self.axis}")
         if self.type == "actuator_stuck" and self.axis not in SURFACES:
@@ -111,6 +150,19 @@ class Event:
     def active(self, t):
         """Arıza t anında etkin mi (duration 0 = kalıcı)."""
         return t >= self.t and (self.duration <= 0 or t < self.t + self.duration)
+
+    def signal(self, t):
+        """excitation: t anında trime eklenen değer (olay etkin değilse 0)."""
+        if not self.active(t):
+            return 0.0
+        tau = t - self.t
+        if self.shape == "chirp":
+            k = self.f1 / self.f0
+            phase = self.f0 * self.duration / math.log(k) * (k ** (tau / self.duration) - 1.0)
+            return self.value * math.sin(2.0 * math.pi * phase)
+        i = int(tau / self.pulse)
+        seq = EXC_PULSES[self.shape]
+        return self.value * seq[i] if i < len(seq) else 0.0
 
 
 @dataclass
@@ -167,6 +219,16 @@ class Scenario:
                 f.crc_pct = max(f.crc_pct, ev.value)
         f.stuck = tuple(sorted(set(stuck)))
         return f
+
+    def excitation(self, t):
+        """t anında açık döngüdeki yüzeyler: {yüzey indeksi (SURFACES): trime eklenen değer}.
+        Sinyalin bittiği serbest tepki kuyruğunda da yüzey listede kalır (değer 0)."""
+        exc = {}
+        for ev in self.events:
+            if ev.type == "excitation" and ev.active(t):
+                i = SURFACES[ev.axis]
+                exc[i] = exc.get(i, 0.0) + ev.signal(t)
+        return exc
 
     def bias_label(self):
         """Grafik etiketi için ilk gyro_bias olayı (yoksa None)."""

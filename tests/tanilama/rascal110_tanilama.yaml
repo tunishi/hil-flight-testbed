@@ -1,0 +1,27 @@
+# Sistem tanılama uçuşu: kabul testi değil, model çıkarmak için veri.
+# Koşum: python bridge/tools/sil_fly.py --ucak rascal110 --senaryo tests/tanilama/rascal110_tanilama.yaml
+# Dışa aktarma: python analysis/matlab_aktar.py data/sil/<kayit>.csv
+#
+# Her olayda yalnız o yüzey açık döngüde (trimde tutulur + sinyal), öteki
+# yüzeyler otopilotta. Olaylar arası 5+ s otopilot uçağı yeniden düzeltir.
+# Genlikler küçük: doğrusal bölgede kalmak için (heading adımında aileron
+# anlık 0,83'e çıkıyor; burada 0,03-0,08).
+name: rascal110_tanilama
+description: elevator/aileron/rudder/gaz için 3211, doublet ve chirp girdileri
+seed: 42
+duration: 170
+events:
+  # kısa dönem (pitch): 3211, en dar dilim 0,3 s
+  - {t: 25, type: excitation, axis: elevator, value: 0.08, shape: "3211", pulse: 0.3, duration: 8}
+  # roll: 3211, kısa tutulur (spiral modda uçak yavaşça yatmaya devam eder)
+  - {t: 40, type: excitation, axis: aileron, value: 0.08, shape: "3211", pulse: 0.3, duration: 6}
+  # yaw / dutch roll: doublet
+  - {t: 55, type: excitation, axis: rudder, value: 0.10, shape: doublet, pulse: 0.5, duration: 8}
+  # frekans taraması: Bode için. f0 0,3 Hz: 0,1 Hz'le (ilk uçuş
+  # sil_seed42_20261210_134655) yüzey bir yönde ~5 s kalıyor, açık döngüde
+  # uçak dalıp (pitch -20°, -97 m) yatıyordu (32°); kısa dönemin dışı.
+  - {t: 70, type: excitation, axis: elevator, value: 0.03, shape: chirp, f0: 0.3, f1: 4.0, duration: 15}
+  - {t: 95, type: excitation, axis: aileron, value: 0.03, shape: chirp, f0: 0.3, f1: 4.0, duration: 12}
+  # hız/phugoid: gaz doublet, yavaş
+  - {t: 120, type: excitation, axis: throttle, value: 0.15, shape: doublet, pulse: 5.0, duration: 40}
+criteria: []
