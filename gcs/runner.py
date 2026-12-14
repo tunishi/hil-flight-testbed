@@ -26,6 +26,10 @@ from gcs.common import CMD_ADDR, ROOT
 PREP = os.path.join(ROOT, "bridge", "tools", "demo_hazirla.py")
 SIL_FLY = os.path.join(ROOT, "bridge", "tools", "sil_fly.py")
 KOSUCU = os.path.join(ROOT, "tests", "kosucu.py")
+# Öğrenmeli kontrolcü (ayrı çalışma, depoda yok): varsa Uçuş sekmesinde seçilebilir.
+DRL_FLY = os.path.join(ROOT, "drl", "gcs_drl.py")
+DRL_AVAILABLE = os.path.exists(DRL_FLY)
+TURBULENCE = ("sakin", "hafif", "orta", "şiddetli")
 
 
 RUNWAY = "03R"
@@ -54,6 +58,15 @@ def free_flight_step(ucak, hil, sure):
             "--fg-reset", "--gorunum", "2", "--hazirlikta-duzle"]
     if hil:
         args.append("--hil")
+    return ("uçuş", args)
+
+
+def drl_step(kontrol, seviye, sure, kalkis=False, yan_ruzgar=0.0):
+    """kontrol: "ag" (öğrenmiş ağ) ya da "pid" (aynı tezgâhta kaskad PID). FG yalnız çizer.
+    kalkis: uçak pistte açılır, KALK emriyle kalkar (ag: kalkış ağı, pid: kartın kalkış mantığı)."""
+    args = [DRL_FLY, "--kontrol", kontrol, "--seviye", str(seviye), "--sure", f"{sure:g}"]
+    if kalkis:
+        args += ["--kalkis", "--yan-ruzgar", f"{yan_ruzgar:g}"]
     return ("uçuş", args)
 
 

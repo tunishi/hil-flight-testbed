@@ -69,7 +69,7 @@ TAKEOFF_KEY = "__kalkis__"
 TO_PHASE_NAMES = ("", "gaz rampası", "koşu", "dönme", "tırmanış", "seyre geçti", "İPTAL")
 # Uçuş sırasında günlüğe düşen alt süreç satırları (gerisi gürültü).
 IMPORTANT = re.compile(r"!!!|UYARI|HATA|Traceback|Error|kriter gecti|Sonuc:|kayit:|MOTOR|bulunamadi|baslamaz"
-                       r"|KALK|kalkis fazi")
+                       r"|KALK|kalkis fazi|DRL")
 
 
 class LiveTab(QtWidgets.QWidget):
@@ -105,6 +105,7 @@ class LiveTab(QtWidgets.QWidget):
         side = QtWidgets.QVBoxLayout()
         side.setSpacing(4)
         self.cmd_buttons = []
+        self.fault_buttons = []     # öğrenmeli kontrolcü tezgâhında kapalı (sensör modeli yok)
         side.addWidget(self._launch_box())
         side.addWidget(self._target_box())
         side.addWidget(self._fault_box())
@@ -185,14 +186,43 @@ class LiveTab(QtWidgets.QWidget):
         box = section("Uçuş")
         g = QtWidgets.QGridLayout(box)
         g.setVerticalSpacing(6)
+        # Kontrolcü: kartın otopilotu (C, SIL/HIL) ya da öğrenmeli kontrolcü tezgâhı (PC).
+        self.ctrl = QtWidgets.QComboBox()
+        self.ctrl.addItem("Otopilot (C kodu, SIL/HIL)", "otopilot")
+        if rn.DRL_AVAILABLE:
+            self.ctrl.addItem("DRL ağı (PC, öğrenmiş)", "ag")
+            self.ctrl.addItem("Kaskad PID (DRL tezgâhında)", "pid")
+        self.ctrl.currentIndexChanged.connect(self._ctrl_changed)
+        g.addWidget(QtWidgets.QLabel("kontrol"), 0, 0)
+        g.addWidget(self.ctrl, 0, 1, 1, 2)
+        self.turb_lab = QtWidgets.QLabel("türbülans")
+        self.turb = QtWidgets.QComboBox()
+        self.turb.addItems(rn.TURBULENCE)
+        self.turb.setCurrentIndex(2)
+        g.addWidget(self.turb_lab, 1, 0)
+        g.addWidget(self.turb, 1, 1, 1, 2)
+        # Öğrenmeli kontrolcüyle pistten kalkış: KALK düğmesi aynı (emir aynı biçimde köprü yerine geçen sürece gider).
+        self.drl_to = QtWidgets.QCheckBox("Pistten kalkış (KALK ile)")
+        self.drl_to.setToolTip("Uçak LTAC 03R'de durur. KALK: ağ seçiliyse kalkış ağı (kartın kalkış mantığı + "
+                               "öğrenilmiş düzeltme), PID seçiliyse kartın kalkış mantığı kaldırır; pistin 30 m "
+                               "üstünde seyir kontrolcüsü devralır.")
+        self.drl_to.toggled.connect(lambda _: self._ctrl_changed())
+        self.wind_lab = QtWidgets.QLabel("yan rüzgâr")
+        self.wind = QtWidgets.QDoubleSpinBox()
+        self.wind.setRange(-5, 5)
+        self.wind.setSingleStep(1)
+        self.wind.setDecimals(1)
+        self.wind.setSuffix(" m/s")
+        self.wind.setToolTip("+ soldan. Ağ ±5 m/s ile eğitildi; ~4 m/s üstünde duran uçak kanat ucuna yatabilir.")
+        self.what_lab = QtWidgets.QLabel("ne")
         self.what = QtWidgets.QComboBox()
         self.what.currentIndexChanged.connect(self._what_changed)
-        g.addWidget(QtWidgets.QLabel("ne"), 0, 0)
-        g.addWidget(self.what, 0, 1, 1, 2)
+        g.addWidget(self.what_lab, 2, 0)
+        g.addWidget(self.what, 2, 1, 1, 2)
         self.what_hint = QtWidgets.QLabel()
         self.what_hint.setWordWrap(True)
         self.what_hint.setStyleSheet(f"color: {theme.MUTED};")
-        g.addWidget(self.what_hint, 1, 1, 1, 2)
+        g.addWidget(self.what_hint, 3, 1, 1, 2)
         self.dur_lab = QtWidgets.QLabel("süre")
         self.dur = QtWidgets.QDoubleSpinBox()
         self.dur.setRange(0, 3600)
@@ -200,27 +230,29 @@ class LiveTab(QtWidgets.QWidget):
         self.dur.setSingleStep(30)
         self.dur.setSuffix(" s")
         self.dur.setSpecialValueText("Bitir'e kadar")
-        g.addWidget(self.dur_lab, 2, 0)
-        g.addWidget(self.dur, 2, 1, 1, 2)
+        g.addWidget(self.dur_lab, 4, 0)
+        g.addWidget(self.dur, 4, 1, 1, 2)
+        self.ucak_lab = QtWidgets.QLabel("uçak")
         self.ucak = QtWidgets.QComboBox()
         self.ucak.addItems(aircraft.names())
         self.ucak.setCurrentText("rascal110")
-        g.addWidget(QtWidgets.QLabel("uçak"), 3, 0)
-        g.addWidget(self.ucak, 3, 1, 1, 2)
+        g.addWidget(self.ucak_lab, 5, 0)
+        g.addWidget(self.ucak, 5, 1, 1, 2)
+        self.mode_lab = QtWidgets.QLabel("mod")
         self.mode_sil = QtWidgets.QRadioButton("SIL (PC)")
         self.mode_hil = QtWidgets.QRadioButton("HIL (kart)")
         self.mode_hil.setChecked(True)
-        g.addWidget(QtWidgets.QLabel("mod"), 4, 0)
-        g.addWidget(self.mode_sil, 4, 1)
-        g.addWidget(self.mode_hil, 4, 2)
+        g.addWidget(self.mode_lab, 6, 0)
+        g.addWidget(self.mode_sil, 6, 1)
+        g.addWidget(self.mode_hil, 6, 2)
         self.prep = QtWidgets.QCheckBox("FlightGear + QGC'yi aç, pencereleri diz")
         self.prep.setChecked(True)
         self.prep.setToolTip("Kapalıysa FlightGear seçili uçakla açılır; QGC her seferinde yeniden başlatılır\n"
                              "(Comms Lost tuzağı). HIL'de kart takılı değilse hiçbir şey açılmaz.")
-        g.addWidget(self.prep, 5, 0, 1, 3)
+        g.addWidget(self.prep, 7, 0, 1, 3)
         self.go = QtWidgets.QPushButton()
         self.go.clicked.connect(self._go_clicked)
-        g.addWidget(self.go, 6, 0, 1, 3)
+        g.addWidget(self.go, 8, 0, 1, 3)
         # Pistten kalkış: köprü uçağı pistte hizalayınca açılır; emir köprü → ICD → kart.
         self.kalk = QtWidgets.QPushButton("KALK")
         self.kalk.setObjectName("primary")
@@ -229,13 +261,43 @@ class LiveTab(QtWidgets.QWidget):
         self.kalk.clicked.connect(lambda: self.send({"cmd": "takeoff"}, "KALK"))
         self.kalk.setEnabled(False)
         self.kalk.setVisible(False)
-        g.addWidget(self.kalk, 7, 0, 1, 3)
+        g.addWidget(self.kalk, 9, 0, 1, 3)
         g.setColumnStretch(1, 1)
         g.setColumnStretch(2, 1)
-        self.launch_inputs = [self.what, self.dur, self.ucak, self.mode_sil, self.mode_hil, self.prep]
+        g.addWidget(self.drl_to, 10, 0, 1, 3)
+        g.addWidget(self.wind_lab, 11, 0)
+        g.addWidget(self.wind, 11, 1, 1, 2)
+        self.launch_inputs = [self.ctrl, self.turb, self.drl_to, self.wind, self.what, self.dur, self.ucak, self.mode_sil, self.mode_hil,
+                              self.prep]
         self._fill_what()
+        self._ctrl_changed()
         self._go_state()
         return box
+
+    def _drl_selected(self):
+        return self.ctrl.currentData() in ("ag", "pid")
+
+    def _ctrl_changed(self, _i=0):
+        drl = self._drl_selected()
+        for w in (self.what_lab, self.what, self.ucak_lab, self.ucak, self.mode_lab, self.mode_sil,
+                  self.mode_hil, self.prep):
+            w.setVisible(not drl)
+        drl_to = drl and self.drl_to.isChecked()
+        self.turb_lab.setVisible(drl and not drl_to)
+        self.turb.setVisible(drl and not drl_to)
+        self.drl_to.setVisible(drl)
+        self.wind_lab.setVisible(drl_to)
+        self.wind.setVisible(drl_to)
+        if drl:
+            self.dur_lab.setVisible(True)
+            self.dur.setVisible(True)
+            self.kalk.setVisible(drl_to)
+            self.what_hint.setText("Rascal, PC'de. Uçağı JSBSim uçurur, FlightGear yalnız çizer (gerekirse "
+                                   "çizim modunda yeniden açılır). Kontrolcü gerçek durumu görür: sensör hatası, "
+                                   "kestirim ve kart yok, arıza düğmeleri kapalı. Hedef adımlarını aşağıdan ver "
+                                   "(eğitim aralığı: irtifa ±50 m, heading ±60°, hız 20–30 m/s).")
+        else:
+            self._what_changed(self.what.currentIndex())
 
     def _fill_what(self):
         self.what.clear()
@@ -293,6 +355,16 @@ class LiveTab(QtWidgets.QWidget):
             QtWidgets.QMessageBox.warning(self, "Yayın dinlenemiyor",
                                           f"UDP {TELEM_PORT} başka bir pencerede açık; önce onu kapat.")
             return
+        if self._drl_selected():
+            kontrol, seviye = self.ctrl.currentData(), self.turb.currentIndex()
+            kalkis = self.drl_to.isChecked()
+            self.result_text = None
+            self.log.clear()
+            label = (f"{self.ctrl.currentText()}, pistten kalkış, yan rüzgâr {self.wind.value():g} m/s" if kalkis
+                     else f"{self.ctrl.currentText()}, türbülans {rn.TURBULENCE[seviye]}")
+            self.runner.start([rn.drl_step(kontrol, seviye, self.dur.value(), kalkis, self.wind.value())], label)
+            self._go_state()
+            return
         ucak, hil, path = self.ucak.currentText(), self.mode_hil.isChecked(), self.what.currentData()
         steps = [rn.prep_step(ucak, hil)] if self.prep.isChecked() else []
         if path == TAKEOFF_KEY:
@@ -324,6 +396,8 @@ class LiveTab(QtWidgets.QWidget):
             return
         if phase == "hazırlık":
             self._banner("HAZIRLANIYOR · FlightGear ve QGC açılıyor, pencereler diziliyor", theme.MUTED)
+        elif phase == "uçuş" and self._drl_selected():
+            self._banner("HAZIRLANIYOR · FlightGear çizim modunda açılıyor, ağ yükleniyor (~1 dk)", theme.MUTED)
         elif phase == "uçuş":
             self._banner("UÇUŞ HAZIRLANIYOR · FlightGear başa dönüyor, motor çalışıyor (~40 s)", theme.MUTED)
 
@@ -386,6 +460,7 @@ class LiveTab(QtWidgets.QWidget):
             b.clicked.connect(lambda _, m=msg, lab=label: self.send(dict(m), lab))
             grid.addWidget(b, i // 2, i % 2)
             self.cmd_buttons.append(b)
+            self.fault_buttons.append(b)
         v.addLayout(grid)
         self.more = QtWidgets.QPushButton("▸ diğer arızalar ve ayar")
         self.more.setObjectName("quiet")
@@ -416,6 +491,7 @@ class LiveTab(QtWidgets.QWidget):
         g.addWidget(self.f_hint, 2, 0, 1, 2)
         g.addWidget(b, 2, 2)
         self.cmd_buttons.append(b)
+        self.fault_buttons.append(b)
         self.f_type.currentIndexChanged.connect(self._fault_form)
         self._fault_form(0)
         detail.setVisible(False)
@@ -459,8 +535,9 @@ class LiveTab(QtWidgets.QWidget):
         self.send(msg, label)
 
     def _enable(self, on):
+        drl = bool((self.last or {}).get("kontrol"))
         for b in self.cmd_buttons:
-            b.setEnabled(on)
+            b.setEnabled(on and not (drl and b in self.fault_buttons))
 
     def _banner(self, text, bg):
         self.banner.setText(text)
@@ -551,8 +628,11 @@ class LiveTab(QtWidgets.QWidget):
                 self.log_line.emit(f"t={d['t']:6.1f} s  bağlantı: "
                                    f"{ {0: 'KART KOPUK', 1: 'tamam', 2: 'kart geri geldi, hizalama'}[d['link']] }")
         else:
-            self.log_line.emit(f"telemetri geldi: {'HIL' if d['hil'] else 'SIL'}, {d.get('ucak', '?')}, "
-                               f"senaryo {d.get('sc', '?')}")
+            src = "PC (DRL tezgâhı)" if d.get("kontrol") else ("HIL" if d["hil"] else "SIL")
+            self.log_line.emit(f"telemetri geldi: {src}, {d.get('ucak', '?')}, senaryo {d.get('sc', '?')}")
+            self.pfd_est.title = ("Kontrolcünün gördüğü · gerçek durum" if d.get("kontrol")
+                                  else "Kartın gördüğü · kestirim")
+            self.pfd_true.title = "Gerçek · JSBSim (FG çiziyor)" if d.get("kontrol") else "Gerçek · FlightGear"
         self.last = d
 
     # ================= çizim =================
@@ -616,14 +696,27 @@ class LiveTab(QtWidgets.QWidget):
         elif d["link"] == LINK_ALIGN and d["engaged"]:
             self._banner("KART GERİ GELDİ · filtre havada hizalanıyor", theme.WARN)
         elif d.get("kalkis_bekliyor"):
-            self._banner("PİSTTE · filtre hizalandı, KALK emri bekleniyor", theme.WARN)
+            self._banner("PİSTTE · KALK emri bekleniyor" if d.get("kontrol")
+                         else "PİSTTE · filtre hizalandı, KALK emri bekleniyor", theme.WARN)
+        elif d.get("to_phase") in (1, 2, 3, 4) and d.get("kontrol"):
+            who = ("DRL kalkış ağı (kart mantığı + öğrenilmiş düzeltme)" if d["kontrol"] == "ag"
+                   else "kartın kalkış mantığı (DRL tezgâhında)")
+            self._banner(f"KALKIŞ · {TO_PHASE_NAMES[d['to_phase']]} · {who} uçağı pistten kaldırıyor", theme.OK)
         elif d.get("to_phase") in (1, 2, 3, 4):
             self._banner(f"KALKIŞ · {TO_PHASE_NAMES[d['to_phase']]} · kart uçağı pistten kaldırıyor"
                          + (" (HIL)" if hil else " (SIL)"), theme.OK if hil else theme.ACCENT)
+        elif d.get("to_phase") == 6 and d.get("kontrol"):
+            self._banner("KALKIŞ BAŞARISIZ · ayrıntı soldaki Olaylar'da", theme.DANGER)
         elif d.get("to_phase") == 6:
             self._banner("KALKIŞ İPTAL · yön kaçtı, gaz kesildi", theme.DANGER)
         elif not d["engaged"]:
             self._banner("HİZALAMA · filtre başlıyor, otopilot kapalı", theme.MUTED)
+        elif d.get("kontrol") == "ag":
+            self._banner(f"DRL AĞI UÇURUYOR · öğrenmiş sinir ağı, PC'de · türbülans {d.get('turbulans', '?')}",
+                         theme.OK)
+        elif d.get("kontrol") == "pid":
+            self._banner(f"KASKAD PID · DRL ile aynı tezgâh (kıyas için) · türbülans {d.get('turbulans', '?')}",
+                         theme.ACCENT)
         elif hil:
             self._banner("OTOPİLOT DEVREDE · uçağı STM32F411 kartı uçuruyor (HIL)", theme.OK)
         else:
@@ -631,10 +724,12 @@ class LiveTab(QtWidgets.QWidget):
         if d.get("fault") and not self.ended:
             self.banner.setText(self.banner.text() + "   ·   ARIZA: " + ", ".join(fault_names(d["fault"])))
         sure = d.get("sure") or 0
-        parts = ["HIL" if hil else "SIL", str(d.get("ucak", "?")), f"senaryo {d.get('sc', '?')}",
+        parts = ["PC" if d.get("kontrol") else ("HIL" if hil else "SIL"), str(d.get("ucak", "?")),
+                 f"senaryo {d.get('sc', '?')}",
                  f"t {d['t']:.0f} / {sure:.0f} s" if sure else f"t {d['t']:.0f} s"]
         if hil:
             parts.append(f"gidiş-dönüş {finite(d['rtt'], '{:.2f}')} ms · kart {finite(d['comp'], '{:.0f}')} µs · "
                          f"zaman aşımı {d['lost']}")
-        parts.append(f"FG donması {d['fg_frozen'] * 0.01:.1f} s")
+        if not d.get("kontrol"):
+            parts.append(f"FG donması {d['fg_frozen'] * 0.01:.1f} s")
         self.status.setText("   ·   ".join(parts))

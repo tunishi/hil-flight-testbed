@@ -100,11 +100,16 @@ def wait_win(fn, what, timeout):
     return None
 
 
+def work_area():
+    """Görev çubuğu hariç kullanılabilir alan (sol, üst, genişlik, yükseklik); çubuk hangi kenarda olursa olsun."""
+    r = wt.RECT()
+    user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(r), 0)      # SPI_GETWORKAREA
+    return r.left, r.top, r.right - r.left, r.bottom - r.top
+
+
 def arrange(gcs=False):
     user32.SetProcessDPIAware()
-    w, h = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
-    bar = 48                       # görev çubuğu payı
-    usable = h - bar
+    x0, y0, w, usable = work_area()
     if gcs:
         # Yer istasyonu yan paneliyle geniş: sağda %55, tüm yükseklik. Terminal
         # hazırlıkta onun altına biner (motor/hizalama mesajları), uçuşta iner.
@@ -121,13 +126,14 @@ def arrange(gcs=False):
         layout = ((fg_win(), 0, 0, left, top_h), (qgc_win(), 0, top_h, left, usable - top_h),
                   (view_win(), left, 0, w - left, view_h),
                   (console_win(), left, view_h, w - left, usable - view_h))   # son: q için odak terminalde
+    layout = tuple((hw, x0 + x, y0 + y, cw, ch) for hw, x, y, cw, ch in layout)
     for hw, x, y, cw, ch in layout:
         if hw:
             user32.ShowWindow(hw, 9)           # SW_RESTORE
             user32.MoveWindow(hw, x, y, cw, ch, True)
             user32.SwitchToThisWindow(hw, True)   # öne getir: Gezgin/terminal üstüne binmesin
             time.sleep(0.2)
-    print(f"  pencereler dizildi ({w}x{h})")
+    print(f"  pencereler dizildi (kullanilabilir alan {w}x{usable}, sol ust {x0},{y0})")
 
 
 def main():
@@ -148,6 +154,11 @@ def main():
     if not ports and args.kart_sart:
         sys.exit(1)
 
+    if running("fgfs.exe") and fg_draw_only():
+        # Öğrenmeli kontrolcü tezgâhının FG'si (fdm=null, yalnız çizer): uçuş dinamiği yok, kapatılır.
+        print("  FlightGear cizim modunda acik (fdm=null), normal modda yeniden aciliyor")
+        subprocess.run(["taskkill", "/IM", "fgfs.exe", "/F"], capture_output=True)
+        time.sleep(5)
     if running("fgfs.exe") and fg_on_ground() is not None and fg_on_ground() != bool(args.pist):
         # Açık FG yanlış yerde açılmış (havada açılmışken kalkış istendi ya da tersi);
         # reset açılış yerine döndürür, yerini değiştirmez: kapatıp doğru yerde aç.
@@ -208,6 +219,15 @@ def main():
         print("  !!!!! FlightGear 240 s icinde hazir olmadi")
         sys.exit(1)
     print("  hazirlik bitti, ucus basliyor")
+
+
+def fg_draw_only():
+    """FG yalnız çizim modunda mı (öğrenmeli kontrolcü tezgâhı telnet'i 5502'de açar)?"""
+    try:
+        with socket.create_connection(("127.0.0.1", 5502), timeout=1):
+            return True
+    except OSError:
+        return False
 
 
 def fg_on_ground():

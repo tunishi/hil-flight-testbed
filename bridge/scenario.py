@@ -176,8 +176,9 @@ class Scenario:
     path: str = ""
 
     # --- yürütme (sil_fly.py her tikte çağırır) ---
-    def apply_targets(self, t, tgt, log=print):
-        """Zamanı gelmiş hedef olaylarını uygular; tgt = [irtifa m, heading rad, hız m/s]."""
+    def apply_targets(self, t, tgt, log=print, spd_range=None):
+        """Zamanı gelmiş hedef olaylarını uygular; tgt = [irtifa m, heading rad, hız m/s].
+        spd_range: (alt, üst) verilirse hız hedefi uçağın uçabildiği aralığa kırpılır."""
         for ev in self.events:
             if ev.done or ev.type not in TARGET_EVENTS or t < ev.t:
                 continue
@@ -190,6 +191,11 @@ class Scenario:
                 log(f"  t={t:6.1f} s  heading adimi {ev.value:+.0f}°: hedef {math.degrees(tgt[1]):.0f}°")
             else:
                 tgt[2] += ev.value
+                if spd_range and not spd_range[0] <= tgt[2] <= spd_range[1]:
+                    new = min(max(tgt[2], spd_range[0]), spd_range[1])
+                    log(f"  t={t:6.1f} s  UYARI hiz hedefi {tgt[2]:.1f} m/s ucagin araliginin "
+                        f"({spd_range[0]:g}-{spd_range[1]:g}) disinda, {new:.1f} m/s'ye kirpildi")
+                    tgt[2] = new
                 log(f"  t={t:6.1f} s  hiz adimi {ev.value:+.1f} m/s: hedef {tgt[2]:.1f} m/s")
 
     def faults(self, t):

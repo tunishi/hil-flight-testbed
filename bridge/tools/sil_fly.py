@@ -846,7 +846,7 @@ def main():
                       f"pistten {tr.alt_m - alt_rwy:.1f} m)" if alt_rwy is not None else "")
                 last_phase = ap.to_phase
             if e is not None and engaged:
-                sc.apply_targets(t, tgt)
+                sc.apply_targets(t, tgt, spd_range=AC.flight.get("airspeed_range"))
             # Motor koruması: devredeyken gaz tamda ve hız düşükse motor güç
             # vermiyor (LTAC karışım tuzağı); prova geçersiz olur. 5 s'de bir uyarır.
             taking_off = ap.to_phase not in (0, 5)

@@ -45,6 +45,9 @@ engine:
 flight:
   airspeed: 25.0       # Va (50 kt) civarı; Vne 44 m/s'ye ve 15 m/s'ye rahat pay
   low_speed_warn: 12.0
+  # Hız hedefi bu aralığa kırpılır: tam gazda düz uçuş 33,7 m/s'de doyuyor, üstü
+  # istenirse gaz 1,0'da kalır ve irtifa/hız birlikte tutulamaz; alt sınır v_min'e pay.
+  airspeed_range: [18.0, 31.0]
 
 bench:
   level_roll_kp: 3.0
