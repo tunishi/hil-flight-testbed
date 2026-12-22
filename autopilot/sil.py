@@ -14,10 +14,12 @@ import glob
 import os
 import shutil
 import subprocess
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BUILD = os.path.join(HERE, "build")
-DLL = os.path.join(BUILD, "autopilot.dll")
+# Windows'ta DLL, diğerlerinde paylaşımlı nesne (CI Linux'ta da derler).
+DLL = os.path.join(BUILD, "autopilot.dll" if sys.platform == "win32" else "libautopilot.so")
 SOURCES = sorted(glob.glob(os.path.join(HERE, "*.c")) + glob.glob(os.path.join(HERE, "*", "*.c")))
 HEADERS = glob.glob(os.path.join(HERE, "**", "*.h"), recursive=True)
 # Firmware ile aynı tip kuralı: double sızarsa derleme durur.
@@ -40,6 +42,9 @@ def build(force=False):
     os.makedirs(BUILD, exist_ok=True)
     cmd = [_gcc(), "-shared", "-static-libgcc", *CFLAGS, "-I", os.path.join(HERE, "include"),
            "-I", HERE, "-o", DLL, *SOURCES]
+    if sys.platform != "win32":
+        cmd[2:2] = ["-fPIC"]
+        cmd.append("-lm")
     # gcc'nin kendi yardımcı DLL'leri bulunabilsin diye bin dizini PATH'e.
     env = dict(os.environ, PATH=os.path.dirname(_gcc()) + os.pathsep + os.environ.get("PATH", ""))
     res = subprocess.run(cmd, capture_output=True, text=True, env=env)

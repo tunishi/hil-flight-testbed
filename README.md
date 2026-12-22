@@ -1,5 +1,7 @@
 # HIL Flight-Control Testbed
 
+[![CI](https://github.com/tunishi/hil-flight-testbed/actions/workflows/ci.yml/badge.svg)](https://github.com/tunishi/hil-flight-testbed/actions/workflows/ci.yml)
+
 > **Work in progress — graduation project (Konya Technical University)**, Computer Engineering, 2026–27, two semesters.
 
 A hardware-in-the-loop (HIL) test infrastructure for flight-control software. The product is not
@@ -66,6 +68,23 @@ Numbers below come from the campaign reports in `data/kampanya/` and the timing 
   lock fixed it. The `heading_180` scenario passes 5 / 5 in SIL and HIL (the old code fails it).
 
 <!-- TODO: figure — SIL vs. HIL step response overlay -->
+
+## Continuous integration
+
+FlightGear and the board cannot run in CI, so CI checks everything that does not need them, on
+every push:
+
+- **Unit tests** of the ICD framing (CRC, resync, split frames), sensor models, fault injection,
+  estimator, control loops and the take-off state machine, on Windows and Linux. The C core is
+  compiled with `-Werror=double-promotion`.
+- **Deterministic replay regression:** the raw sensor stream of a real SIL take-off flight
+  (6 864 ticks: alignment on the runway, every take-off phase, hand-over to cruise) is fed through
+  the C core again. Estimate and surface commands must match the flight log **bit for bit** in
+  float32 on every tick. Changing one gain by 0.01 % makes about 6 000 ticks fail. Regenerate the
+  data with `autopilot/tests/replay_fixture_uret.py` after an intended behaviour change.
+- **Firmware build** for the STM32F411 (flight and loopback images). After linking, the build
+  scans the binary and fails if any software float/double routine got in, so the single-precision
+  FPU rule cannot break silently.
 
 ## Hardware
 
