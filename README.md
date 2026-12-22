@@ -69,6 +69,12 @@ Numbers below come from the campaign reports in `data/kampanya/` and the timing 
 
 <!-- TODO: figure — SIL vs. HIL step response overlay -->
 
+
+HIL flight: the STM32 board is reset mid-flight, the aircraft enters a spiral, and the autopilot re-aligns its filter in the air and recovers.
+https://github.com/user-attachments/assets/b301922f-c771-4aaa-85b2-3f82fc41436e
+
+
+
 ## Continuous integration
 
 FlightGear and the board cannot run in CI, so CI checks everything that does not need them, on
