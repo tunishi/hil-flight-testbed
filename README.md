@@ -9,7 +9,11 @@ an aircraft or a simulator: it is the rig that checks how an autopilot behaves o
 resource-limited microcontroller, under real-time pressure, when fed degraded sensor data.
 
 <!-- TODO: photo of the bench setup (board + PC + FlightGear) -->
-<!-- TODO: GIF of a HIL flight in the ground station (estimate vs. truth) -->
+
+HIL flight: the STM32 board is reset mid-flight, the aircraft enters a spiral, and the autopilot
+re-aligns its filter in the air and recovers (left: FlightGear, right: live view, board estimate vs. truth).
+
+https://github.com/user-attachments/assets/b301922f-c771-4aaa-85b2-3f82fc41436e
 
 ## How it works
 
@@ -68,12 +72,6 @@ Numbers below come from the campaign reports in `data/kampanya/` and the timing 
   lock fixed it. The `heading_180` scenario passes 5 / 5 in SIL and HIL (the old code fails it).
 
 <!-- TODO: figure — SIL vs. HIL step response overlay -->
-
-
-HIL flight: the STM32 board is reset mid-flight, the aircraft enters a spiral, and the autopilot re-aligns its filter in the air and recovers.
-https://github.com/user-attachments/assets/b301922f-c771-4aaa-85b2-3f82fc41436e
-
-
 
 ## Continuous integration
 
