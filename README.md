@@ -13,7 +13,11 @@ resource-limited microcontroller, under real-time pressure, when fed degraded se
 HIL flight: the STM32 board is reset mid-flight, the aircraft enters a spiral, and the autopilot
 re-aligns its filter in the air and recovers (left: FlightGear, right: live view, board estimate vs. truth).
 
-https://github.com/user-attachments/assets/b301922f-c771-4aaa-85b2-3f82fc41436e
+
+
+https://github.com/user-attachments/assets/9134711f-eaab-4db0-9e8e-ab286ead6ecb
+
+
 
 ## How it works
 
