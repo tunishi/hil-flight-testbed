@@ -95,7 +95,7 @@ CONFIG_FIELDS = [
 ]
 
 # ap_targets.engaged (autopilot.h AP_MODE_*)
-MODE_OFF, MODE_CRUISE, MODE_TAKEOFF = 0, 1, 2
+MODE_OFF, MODE_CRUISE, MODE_TAKEOFF, MODE_NN = 0, 1, 2, 3
 # Kalkış fazları (control/takeoff.h TO_*)
 TO_PHASES = ["KAPALI", "RAMPA", "KOSU", "DONME", "TIRMANIS", "SEYIR", "IPTAL"]
 
@@ -114,6 +114,15 @@ _lib.ap_default_config.argtypes = [ctypes.POINTER(Config)]
 _lib.ap_init.argtypes = [ctypes.POINTER(Config)]
 _lib.ap_set_targets.argtypes = [ctypes.POINTER(Targets)]
 _lib.ap_step.argtypes = [ctypes.POINTER(Sensors), ctypes.c_float, ctypes.POINTER(Output)]
+_lib.ap_nn_eval.argtypes = [ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_float)]
+
+
+def nn_eval(obs):
+    """Sinir ağı politikası tek başına: 15 girdi -> 3 çıkış (float32, kırpmasız)."""
+    x = (ctypes.c_float * 15)(*map(float, obs))
+    y = (ctypes.c_float * 3)()
+    _lib.ap_nn_eval(x, y)
+    return list(y)
 
 
 def default_config() -> Config:
@@ -133,7 +142,7 @@ class Autopilot:
 
     def set_targets(self, alt, heading, airspeed, engaged=True, ctl0=(0.0, 0.0, 0.0, 0.0)):
         """alt: basınç irtifası [m], heading [rad], airspeed [m/s].
-        engaged: False/True ya da MODE_* (2 = kalkış).
+        engaged: False/True ya da MODE_* (2 = kalkış, 3 = öğrenmeli seyir).
         ctl0: uçağa şu an uygulanan kumanda (aileron, elevator, rudder, gaz);
         devreye giriş anında integraller bununla önyüklenir."""
         self.targets = Targets(alt=alt, heading=heading, airspeed=airspeed,

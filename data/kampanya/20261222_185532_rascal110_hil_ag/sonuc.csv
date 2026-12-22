@@ -1,0 +1,6 @@
+senaryo,kayit,kriter,deger,esik,sonuc
+irtifa_adim (v2),data/hil/hil_seed42_20261222_185526.csv,yukselme_s irtifa olay 0,11.62998239999979,<= 30,GEÇTİ
+irtifa_adim (v2),data/hil/hil_seed42_20261222_185526.csv,asim_yuzde irtifa olay 0,0.0,<= 10,GEÇTİ
+irtifa_adim (v2),data/hil/hil_seed42_20261222_185526.csv,oturma_s irtifa olay 0,17.029939199999717,<= 40,GEÇTİ
+irtifa_adim (v2),data/hil/hil_seed42_20261222_185526.csv,takip_rms irtifa [100–160 s],1.0453209543132127,<= 2,GEÇTİ
+irtifa_adim (v2),data/hil/hil_seed42_20261222_185526.csv,takip_maks hiz [40–100 s],0.6776021239999963,<= 3,GEÇTİ

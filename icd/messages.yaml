@@ -96,7 +96,7 @@ messages:
       - {name: heading,  type: f32, doc: "hedef heading, gerçek kuzeye göre [rad]"}
       - {name: airspeed, type: f32, doc: "hedef gösterge hava hızı [m/s]"}
       - {name: ctl0,     type: "f32[4]", doc: "uçağa şu an uygulanan kumanda (aileron, elevator, rudder, gaz); kart yalnız devreye giriş anında okur, integralleri bununla önyükler (sarsıntısız devralma)"}
-      - {name: engaged,  type: u8,  doc: "0: kapalı (yüzeyler nötr, integraller sıfırlanır), 1: seyir (yukarıdaki hedefler), 2: kalkış (pist başından; pist yönü ve irtifası emir anındaki kestirimden, bitince yukarıdaki hedeflerle seyre geçer)"}
+      - {name: engaged,  type: u8,  doc: "0: kapalı (yüzeyler nötr, integraller sıfırlanır), 1: seyir (yukarıdaki hedefler), 2: kalkış (pist başından; pist yönü ve irtifası emir anındaki kestirimden, bitince yukarıdaki hedeflerle seyre geçer), 3: öğrenmeli seyir (aynı hedefler, kaskad yerine sinir ağı)"}
 
   - name: telemetry
     id: 0x04

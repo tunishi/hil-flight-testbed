@@ -7,6 +7,7 @@
 #include "autopilot.h"
 
 #include "control/cascade.h"
+#include "control/nn_cruise.h"
 #include "control/takeoff.h"
 #include "estimator/cf.h"
 
@@ -18,6 +19,8 @@ static cascade_state g_ctl;
 static takeoff_state g_to;
 static ap_targets g_tg;
 static uint32_t g_was_engaged;
+static nn_cruise_state g_nn;
+static uint32_t g_nn_active;
 
 void ap_default_config(ap_config *cfg)
 {
@@ -94,6 +97,7 @@ void ap_init(const ap_config *cfg)
         g_tg.ctl0[i] = 0.0f;
     g_tg.engaged = 0;
     g_was_engaged = 0;
+    g_nn_active = 0;
 }
 
 void ap_set_targets(const ap_targets *tg)
@@ -112,6 +116,7 @@ void ap_step(const ap_sensors *in, float dt, ap_output *out)
         out->roll_cmd = out->pitch_cmd = 0.0f;
         out->to_phase = TO_OFF;
         g_was_engaged = 0;
+        g_nn_active = 0;
         takeoff_init(&g_to);
         return;
     }
@@ -119,6 +124,19 @@ void ap_step(const ap_sensors *in, float dt, ap_output *out)
     float rates[3];
     for (int i = 0; i < 3; i++)
         rates[i] = (in->valid & 1u) ? in->gyro[i] - out->est.gyro_bias[i] : 0.0f;
+
+    if (g_tg.engaged == AP_MODE_NN) {
+        /* Öğrenmeli seyir: uçağın o anki hâlinden ve gazından başlar. Kaskada
+         * dönülürse kaskad yeniden önyüklenir. */
+        if (!g_nn_active)
+            nn_cruise_start(&g_nn, &g_tg, &out->est, rates, g_tg.ctl0[3]);
+        g_nn_active = 1;
+        g_was_engaged = 0;
+        nn_cruise_step(&g_nn, &g_tg, &out->est, rates, dt, out);
+        out->to_phase = g_to.phase;
+        return;
+    }
+    g_nn_active = 0;
 
     if (g_tg.engaged == AP_MODE_TAKEOFF && g_to.phase != TO_DONE) {
         if (g_to.phase == TO_OFF) {
@@ -157,6 +175,8 @@ void ap_step(const ap_sensors *in, float dt, ap_output *out)
     cascade_step(&g_ctl, &g_cfg, &g_tg, &out->est, rates, dt, out);
     out->to_phase = g_to.phase;
 }
+
+void ap_nn_eval(const float obs[15], float act[3]) { nn_policy(obs, act); }
 
 uint32_t ap_sizeof_sensors(void) { return sizeof(ap_sensors); }
 uint32_t ap_sizeof_output(void) { return sizeof(ap_output); }

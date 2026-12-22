@@ -62,12 +62,15 @@ typedef struct {
                                (sarsıntısız devralma, cascade_preload). */
     uint32_t engaged;       /* AP_MODE_*: 0 kapalı (yüzeyler nötr, integraller sıfır),
                                1 seyir, 2 kalkış (pist başından; bitince seyre geçer,
-                               seyirde yukarıdaki hedefler kullanılır) */
+                               seyirde yukarıdaki hedefler kullanılır), 3 öğrenmeli
+                               seyir (aynı hedefler, kaskad yerine sinir ağı;
+                               control/nn_cruise.h) */
 } ap_targets;
 
 #define AP_MODE_OFF     0u
 #define AP_MODE_CRUISE  1u
 #define AP_MODE_TAKEOFF 2u
+#define AP_MODE_NN      3u
 
 typedef struct {
     float aileron, elevator, rudder;   /* -1..1, FlightGear işaretleri */
@@ -134,6 +137,9 @@ AP_API void ap_init(const ap_config *cfg);
 AP_API void ap_set_targets(const ap_targets *tg);
 AP_API void ap_step(const ap_sensors *in, float dt, ap_output *out);
 
+/* Sinir ağı politikasını tek başına çalıştırır (test ve zamanlama için):
+ * 15 girdi -> 3 çıkış, kırpmasız. */
+AP_API void ap_nn_eval(const float obs[15], float act[3]);
 AP_API uint32_t ap_sizeof_sensors(void);
 AP_API uint32_t ap_sizeof_output(void);
 AP_API uint32_t ap_sizeof_config(void);

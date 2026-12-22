@@ -49,10 +49,10 @@ def scenario_path(name_or_path):
     return p
 
 
-def fly(path, ucak, hil, mavlink=False):
+def fly(path, ucak, hil, mavlink=False, kontrol="pid"):
     """sil_fly.py ile uçar, çıktısını ekrana aktarır, kayıt CSV'sinin yolunu döndürür."""
     cmd = [sys.executable, "-u", SIL_FLY, "--ucak", ucak, "--senaryo", path,
-           "--fg-reset", "--hazirlikta-duzle"] + ([] if mavlink else ["--mavlink-yok"]) + (["--hil"] if hil else [])
+           "--fg-reset", "--hazirlikta-duzle", "--kontrol", kontrol] + ([] if mavlink else ["--mavlink-yok"]) + (["--hil"] if hil else [])
     csv_path = None
     # Alt süreç UTF-8 yazsın (yoksa Windows konsol kod sayfası, ° ve Türkçe harfler bozulur).
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
@@ -88,6 +88,8 @@ def main():
     ap.add_argument("--ucak", default="rascal110")
     ap.add_argument("--hil", action="store_true", help="otopilot kartta")
     ap.add_argument("--mavlink", action="store_true", help="QGroundControl'e yayinla (yer istasyonundan tek senaryo)")
+    ap.add_argument("--kontrol", choices=["pid", "ag"], default="pid",
+                    help="seyir kontrolcusu: kaskad PID ya da sinir agi (ayni kriterler)")
     ap.add_argument("--degerlendir", nargs="+", metavar="CSV",
                     help="ucmadan: var olan kayitlari basliktaki senaryoya gore degerlendir")
     args = ap.parse_args()
@@ -99,22 +101,23 @@ def main():
             if "senaryo" not in h or h["senaryo"] == "komut_satiri":
                 raise SystemExit(f"{c}: baslikta senaryo yok (--senaryo ile ucurulmamis)")
             runs.append((scenario_path(h["senaryo"]), os.path.abspath(c)))
-        ucak, mode = header_of(args.degerlendir[0]).get("ucak", "?"), header_of(args.degerlendir[0]).get("mod", "?")
+        h0 = header_of(args.degerlendir[0])
+        ucak, mode, kontrol = h0.get("ucak", "?"), h0.get("mod", "?"), h0.get("kontrol", "pid")
     else:
         names = args.senaryolar or sorted(glob.glob(os.path.join(SCN_DIR, "*.yaml")))
         paths = [scenario_path(n) for n in names]
-        ucak, mode = args.ucak, "hil" if args.hil else "sil"
+        ucak, mode, kontrol = args.ucak, "hil" if args.hil else "sil", args.kontrol
         for i, p in enumerate(paths, 1):
             sc = scn.load(p)
             print(f"\n=== [{i}/{len(paths)}] {sc.name}: {sc.description} ({sc.duration:.0f} s)")
             try:
-                runs.append((p, fly(p, ucak, args.hil, args.mavlink)))
+                runs.append((p, fly(p, ucak, args.hil, args.mavlink, kontrol)))
             except RuntimeError as e:
                 print(f"!!! {sc.name}: {e}")
                 runs.append((p, None))
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    out = os.path.join(ROOT, "data", "kampanya", f"{stamp}_{ucak}_{mode}")
+    out = os.path.join(ROOT, "data", "kampanya", f"{stamp}_{ucak}_{mode}" + ("_ag" if kontrol == "ag" else ""))
     os.makedirs(os.path.join(out, "senaryolar"), exist_ok=True)
     table = []   # (senaryo, kayıt, kriter, değer, eşik, sonuç)
     for p, c in runs:
@@ -135,7 +138,7 @@ def main():
         w = csv.writer(f)
         w.writerow(["senaryo", "kayit", "kriter", "deger", "esik", "sonuc"])
         w.writerows(table)
-    lines = [f"# Kampanya {stamp} — {ucak}, {mode.upper()}", "",
+    lines = [f"# Kampanya {stamp} — {ucak}, {mode.upper()}" + (", sinir ağı" if kontrol == "ag" else ""), "",
              f"**{n_ok} / {len(table)} kriter geçti.** Eşikler `senaryolar/` kopyasında (koşudan önce yazıldı).", "",
              "| Senaryo | Kriter | Ölçülen | Eşik | Sonuç |", "|---|---|---|---|---|"]
     lines += [f"| {s} | {d} | {fmt(v) if v == v else '-'} | {lim} | {'✅' if r == 'GEÇTİ' else '❌'} {r} |"

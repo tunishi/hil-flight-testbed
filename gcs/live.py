@@ -189,6 +189,8 @@ class LiveTab(QtWidgets.QWidget):
         # Kontrolcü: kartın otopilotu (C, SIL/HIL) ya da öğrenmeli kontrolcü tezgâhı (PC).
         self.ctrl = QtWidgets.QComboBox()
         self.ctrl.addItem("Otopilot (C kodu, SIL/HIL)", "otopilot")
+        # Aynı C çekirdeğinde, aynı kestirimle kaskad yerine sinir ağı (kartta da koşar).
+        self.ctrl.addItem("Sinir ağı (C kodu, SIL/HIL)", "otopilot_ag")
         if rn.DRL_AVAILABLE:
             self.ctrl.addItem("DRL ağı (PC, öğrenmiş)", "ag")
             self.ctrl.addItem("Kaskad PID (DRL tezgâhında)", "pid")
@@ -366,17 +368,19 @@ class LiveTab(QtWidgets.QWidget):
             self._go_state()
             return
         ucak, hil, path = self.ucak.currentText(), self.mode_hil.isChecked(), self.what.currentData()
+        kontrol = "ag" if self.ctrl.currentData() == "otopilot_ag" else "pid"
+        ctl_txt = ", sinir ağı" if kontrol == "ag" else ""
         steps = [rn.prep_step(ucak, hil)] if self.prep.isChecked() else []
         if path == TAKEOFF_KEY:
             steps = [rn.prep_step(ucak, hil, rn.RUNWAY)] if self.prep.isChecked() else []
             steps.append(rn.takeoff_step(ucak, hil, self.dur.value()))
             label = f"pistten kalkış, {ucak}, {'HIL' if hil else 'SIL'}"
         elif path is None:
-            steps.append(rn.free_flight_step(ucak, hil, self.dur.value()))
-            label = f"serbest uçuş, {ucak}, {'HIL' if hil else 'SIL'}"
+            steps.append(rn.free_flight_step(ucak, hil, self.dur.value(), kontrol))
+            label = f"serbest uçuş, {ucak}, {'HIL' if hil else 'SIL'}{ctl_txt}"
         else:
-            steps.append(rn.scenario_step(ucak, hil, [os.path.splitext(os.path.basename(path))[0]]))
-            label = f"senaryo {os.path.basename(path)}, {ucak}, {'HIL' if hil else 'SIL'}"
+            steps.append(rn.scenario_step(ucak, hil, [os.path.splitext(os.path.basename(path))[0]], kontrol=kontrol))
+            label = f"senaryo {os.path.basename(path)}, {ucak}, {'HIL' if hil else 'SIL'}{ctl_txt}"
         self.result_text = None
         self.log.clear()
         self.runner.start(steps, label)

@@ -53,9 +53,10 @@ def takeoff_step(ucak, hil, sure):
     return ("uçuş", args)
 
 
-def free_flight_step(ucak, hil, sure):
+def free_flight_step(ucak, hil, sure, kontrol="pid"):
+    """kontrol: "pid" (kaskad) ya da "ag" (kartın C kodundaki sinir ağı, aynı kestirim)."""
     args = [SIL_FLY, "--ucak", ucak, "--sure", f"{sure:g}", "--irtifa-adim", "-1", "--heading-adim", "-1",
-            "--fg-reset", "--gorunum", "2", "--hazirlikta-duzle"]
+            "--fg-reset", "--gorunum", "2", "--hazirlikta-duzle", "--kontrol", kontrol]
     if hil:
         args.append("--hil")
     return ("uçuş", args)
@@ -70,8 +71,8 @@ def drl_step(kontrol, seviye, sure, kalkis=False, yan_ruzgar=0.0):
     return ("uçuş", args)
 
 
-def scenario_step(ucak, hil, names, mavlink=True):
-    args = [KOSUCU, "--ucak", ucak]
+def scenario_step(ucak, hil, names, mavlink=True, kontrol="pid"):
+    args = [KOSUCU, "--ucak", ucak, "--kontrol", kontrol]
     if hil:
         args.append("--hil")
     if mavlink:

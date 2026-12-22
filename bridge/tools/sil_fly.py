@@ -62,7 +62,7 @@ sys.path.insert(0, REPO)
 
 import aircraft  # noqa: E402
 import icd  # noqa: E402
-from autopilot.sil import MODE_TAKEOFF, TO_PHASES, Autopilot, sensors_from_icd  # noqa: E402
+from autopilot.sil import MODE_NN, MODE_TAKEOFF, TO_PHASES, Autopilot, sensors_from_icd  # noqa: E402
 from bridge import scenario as scn  # noqa: E402
 from bridge.fg_link import FgLink  # noqa: E402
 from bridge.sensors import TICK_HZ, SensorSuite  # noqa: E402
@@ -577,6 +577,9 @@ def main():
                      help="kopru sureci normal oncelikte kossun (varsayilan HIGH; zamanlama karsilastirmasi icin)")
     ap_.add_argument("--mavlink-yok", action="store_true",
                      help="QGroundControl'e MAVLink yayinlama (varsayilan: UDP 14550'ye yayinlar)")
+    ap_.add_argument("--kontrol", choices=["pid", "ag"], default="pid",
+                     help="seyir kontrolcusu: pid (kaskad) ya da ag (pekistirmeli ogrenmeyle egitilmis sinir agi, "
+                          "ayni kestirimle; control/nn_cruise.c)")
     ap_.add_argument("--kalkis", action="store_true",
                      help="pistten otonom kalkis: FG pistte acik olmali (start_fg.py --pist 03R); FG sifirlanir, "
                           "motor calistirilmaz, hizalamadan sonra kart kalkis moduna alinir, bitince seyre gecer")
@@ -838,8 +841,8 @@ def main():
                       f"sonra seyir: pistin {args.kalkis_yukseklik:.0f} m ustu, {args.hiz:.0f} m/s")
             elif not engaged and t >= align_s:
                 tgt = [e.alt, e.yaw, args.hiz]
-                engaged = True
-                print(f"  t={t:6.1f} s  otopilot devrede: irtifa {e.alt:.0f} m, heading {math.degrees(e.yaw):.0f}°, "
+                engaged = MODE_NN if args.kontrol == "ag" else True
+                print(f"  t={t:6.1f} s  otopilot devrede ({'sinir agi' if args.kontrol == 'ag' else 'kaskad PID'}): irtifa {e.alt:.0f} m, heading {math.degrees(e.yaw):.0f}°, "
                       f"hiz {args.hiz:.0f} m/s")
             if ap.to_phase != last_phase:
                 print(f"  t={t:6.1f} s  kalkis fazi: {TO_PHASES[ap.to_phase]}  (hava hizi {tr.airspeed:.1f} m/s, "
@@ -1034,7 +1037,7 @@ def report(rows, args, skipped, stale_ticks, hil=None, events=()):
         olaylar = json.dumps([{k: v for k, v in vars(ev).items() if k != "done"} for ev in sc.events],
                              separators=(",", ":"))
         f.write(f"# seed={args.seed} tick_hz={TICK_HZ} mod={mode} ucak={args.ucak} hiz={args.hiz} "
-                f"senaryo={sc.name} olaylar={olaylar} fg_donma_tik={stale_ticks} oncelik={getattr(args, 'oncelik', 'normal')} "
+                f"senaryo={sc.name} kontrol={args.kontrol} olaylar={olaylar} fg_donma_tik={stale_ticks} oncelik={getattr(args, 'oncelik', 'normal')} "
                 f"params=bridge/sensors/params.yaml\n")
         w = csv.writer(f)
         w.writerow(COLS)

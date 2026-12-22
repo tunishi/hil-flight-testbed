@@ -92,7 +92,7 @@ static void apply_command(const icd_command_t *c)
     targets.airspeed = c->airspeed;
     for (int i = 0; i < 4; i++)
         targets.ctl0[i] = c->ctl0[i];
-    targets.engaged = c->engaged <= AP_MODE_TAKEOFF ? c->engaged : AP_MODE_OFF;
+    targets.engaged = c->engaged <= AP_MODE_NN ? c->engaged : AP_MODE_OFF;
     ap_set_targets(&targets);
 }
 
